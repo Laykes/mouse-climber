@@ -35,3 +35,5 @@ antialiased = true
 [node name="BodySprite" type="Sprite2D" parent="CustomVisuals"]
 
 [node name="SfxPlayer" type="AudioStreamPlayer" parent="."]
+
+[node name="WindAudioPlayer" type="AudioStreamPlayer" parent="."]

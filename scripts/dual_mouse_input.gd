@@ -2,9 +2,10 @@ extends Node
 
 ## Autoload singleton DualMouseInput.
 ## Encapsulates dual-mouse raw input received over local UDP from
-## tools/dual_mouse_bridge.py as well as a full 1-mouse + keyboard fallback.
+## tools/dual_mouse_bridge.py as well as a full 1-mouse + keyboard fallback
+## and twin-stick gamepad support.
 
-enum InputMode { BRIDGE, FALLBACK }
+enum InputMode { BRIDGE, FALLBACK, GAMEPAD }
 
 signal bridge_connection_changed(connected: bool)
 signal input_mode_changed(mode: InputMode)
@@ -25,6 +26,7 @@ var input_mode: InputMode = InputMode.FALLBACK
 var manual_fallback: bool = false
 var gameplay_input_enabled: bool = false
 var bridge_connected: bool = false
+var bridge_status_hint: String = ""
 
 ## Dictionary mapping device_id (String) -> device_name (String)
 var detected_devices: Dictionary = {}
@@ -36,6 +38,11 @@ var right_sensitivity: float = 1.0
 var _udp: PacketPeerUDP = PacketPeerUDP.new()
 var _udp_bound: bool = false
 var _last_bridge_packet_sec: float = -100.0
+var _bridge_pid: int = -1
+var _bridge_launch_attempted: bool = false
+var _auto_launch_delay: float = 0.45
+var _gamepad_allowed: bool = true
+var _gamepad_active: bool = false
 
 var _left_delta: Vector2 = Vector2.ZERO
 var _right_delta: Vector2 = Vector2.ZERO
@@ -66,12 +73,15 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if _bridge_pid > 0:
+		OS.kill(_bridge_pid)
+		_bridge_pid = -1
 	if _udp_bound:
 		_udp.close()
 		_udp_bound = false
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _udp_bound:
 		var processed: int = 0
 		while _udp.get_available_packet_count() > 0 and processed < MAX_PACKETS_PER_FRAME:
@@ -89,12 +99,70 @@ func _process(_delta: float) -> void:
 		if input_mode == InputMode.BRIDGE:
 			_set_hand_grab(&"left", false)
 			_set_hand_grab(&"right", false)
+		bridge_status_hint = "Bridge disconnected – using fallback mode"
 		bridge_connection_changed.emit(false)
 		_recompute_input_mode()
 
+	if DisplayServer.get_name() != "headless" and not bridge_connected and not _bridge_launch_attempted:
+		_auto_launch_delay -= delta
+		if _auto_launch_delay <= 0.0:
+			_try_auto_launch_bridge()
+
 
 func _physics_process(delta: float) -> void:
-	if not gameplay_input_enabled or input_mode != InputMode.FALLBACK:
+	if not gameplay_input_enabled or input_mode == InputMode.BRIDGE:
+		return
+
+	if _gamepad_allowed:
+		var pads: Array[int] = Input.get_connected_joypads()
+		if not pads.is_empty():
+			var pad_id: int = pads[0]
+			var raw_left := Vector2(
+				Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_X),
+				Input.get_joy_axis(pad_id, JOY_AXIS_LEFT_Y)
+			)
+			var raw_right := Vector2(
+				Input.get_joy_axis(pad_id, JOY_AXIS_RIGHT_X),
+				Input.get_joy_axis(pad_id, JOY_AXIS_RIGHT_Y)
+			)
+			var deadzone: float = 0.15
+			var left_mag: float = raw_left.length()
+			var right_mag: float = raw_right.length()
+			var left_stick_active: bool = left_mag > deadzone
+			var right_stick_active: bool = right_mag > deadzone
+			var left_grab_gp: bool = (
+				Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_LEFT) > 0.35
+				or Input.is_joy_button_pressed(pad_id, JOY_BUTTON_LEFT_SHOULDER)
+			)
+			var right_grab_gp: bool = (
+				Input.get_joy_axis(pad_id, JOY_AXIS_TRIGGER_RIGHT) > 0.35
+				or Input.is_joy_button_pressed(pad_id, JOY_BUTTON_RIGHT_SHOULDER)
+			)
+
+			if left_stick_active or right_stick_active or left_grab_gp or right_grab_gp:
+				if not _gamepad_active:
+					_gamepad_active = true
+					_recompute_input_mode()
+
+			if _gamepad_active and input_mode == InputMode.GAMEPAD:
+				if left_stick_active:
+					var scaled_l_mag: float = clampf((left_mag - deadzone) / (1.0 - deadzone), 0.0, 1.0)
+					var d_gl: Vector2 = raw_left.normalized() * scaled_l_mag * KEYBOARD_HAND_SPEED * delta * left_sensitivity
+					_left_delta += d_gl
+					hand_motion.emit(&"left", d_gl)
+				if right_stick_active:
+					var scaled_r_mag: float = clampf((right_mag - deadzone) / (1.0 - deadzone), 0.0, 1.0)
+					var d_gr: Vector2 = raw_right.normalized() * scaled_r_mag * KEYBOARD_HAND_SPEED * delta * right_sensitivity
+					_right_delta += d_gr
+					hand_motion.emit(&"right", d_gr)
+				_set_hand_grab(&"left", left_grab_gp)
+				_set_hand_grab(&"right", right_grab_gp)
+				return
+		elif _gamepad_active:
+			_gamepad_active = false
+			_recompute_input_mode()
+
+	if input_mode != InputMode.FALLBACK:
 		return
 
 	var left_dir := Vector2(
@@ -117,7 +185,22 @@ func _physics_process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not gameplay_input_enabled or input_mode != InputMode.FALLBACK:
+	if not gameplay_input_enabled or input_mode == InputMode.BRIDGE:
+		return
+
+	var is_mk_event: bool = false
+	if event is InputEventMouseButton or event is InputEventKey:
+		is_mk_event = true
+	elif event is InputEventMouseMotion:
+		var mm_check := event as InputEventMouseMotion
+		if mm_check.relative != Vector2.ZERO:
+			is_mk_event = true
+
+	if is_mk_event and _gamepad_active:
+		_gamepad_active = false
+		_recompute_input_mode()
+
+	if input_mode != InputMode.FALLBACK:
 		return
 
 	if event is InputEventMouseButton:
@@ -169,6 +252,7 @@ func process_packet_dict(pkt: Dictionary) -> void:
 	_last_bridge_packet_sec = Time.get_ticks_msec() / 1000.0
 	if not bridge_connected:
 		bridge_connected = true
+		bridge_status_hint = "Bridge active"
 		bridge_connection_changed.emit(true)
 
 	var msg_type: String = str(pkt.get("t", ""))
@@ -183,6 +267,10 @@ func process_packet_dict(pkt: Dictionary) -> void:
 						if not dev_id.is_empty():
 							updated[dev_id] = str(entry.get("name", dev_id))
 				detected_devices = updated
+				if detected_devices.is_empty() and OS.has_feature("linux"):
+					bridge_status_hint = "Linux: add user to 'input' group if mice aren't detected"
+				else:
+					bridge_status_hint = "Bridge active"
 		"m":
 			var dev_id: String = str(pkt.get("id", ""))
 			if dev_id.is_empty():
@@ -325,6 +413,8 @@ func set_manual_fallback(enabled: bool) -> void:
 	if manual_fallback == enabled:
 		return
 	manual_fallback = enabled
+	if enabled:
+		_gamepad_active = false
 	reset_hand_states()
 	_recompute_input_mode()
 
@@ -335,6 +425,7 @@ func toggle_fallback_mode() -> bool:
 		return false
 	# Only switch back to BRIDGE if bridge is connected and calibrated
 	if bridge_connected and is_calibrated():
+		_gamepad_active = false
 		set_manual_fallback(false)
 		return true
 	set_manual_fallback(true)
@@ -342,13 +433,28 @@ func toggle_fallback_mode() -> bool:
 
 
 func get_mode_display_name() -> String:
-	if input_mode == InputMode.BRIDGE:
-		return "Dual-Mouse Bridge"
-	return "1-Mouse Test Mode"
+	match input_mode:
+		InputMode.BRIDGE:
+			return "Dual-Mouse"
+		InputMode.GAMEPAD:
+			return "Twin-Stick Gamepad"
+		_:
+			return "1-Mouse + Keys"
 
 
 func is_bridge_mode_active() -> bool:
 	return input_mode == InputMode.BRIDGE
+
+
+func get_bridge_status_hint() -> String:
+	return bridge_status_hint
+
+
+func set_gamepad_mode_allowed(enabled: bool) -> void:
+	_gamepad_allowed = enabled
+	if not _gamepad_allowed and _gamepad_active:
+		_gamepad_active = false
+		_recompute_input_mode()
 
 
 func save_config() -> void:
@@ -374,11 +480,67 @@ func _recompute_input_mode() -> void:
 	var desired: InputMode = InputMode.FALLBACK
 	if not manual_fallback and bridge_connected and is_calibrated():
 		desired = InputMode.BRIDGE
+	elif _gamepad_allowed and _gamepad_active:
+		desired = InputMode.GAMEPAD
 
 	if desired != input_mode:
 		input_mode = desired
 		reset_hand_states()
 		input_mode_changed.emit(input_mode)
+
+
+func _try_auto_launch_bridge() -> void:
+	_bridge_launch_attempted = true
+	if DisplayServer.get_name() == "headless" or bridge_connected:
+		return
+
+	var exe_dir: String = OS.get_executable_path().get_base_dir()
+	var py_res: String = ProjectSettings.globalize_path("res://tools/dual_mouse_bridge.py")
+	var py_exe: String = exe_dir.path_join("tools/dual_mouse_bridge.py")
+	var py_path: String = py_res if FileAccess.file_exists(py_res) else (py_exe if FileAccess.file_exists(py_exe) else "")
+
+	if OS.has_feature("linux"):
+		var bin_res: String = ProjectSettings.globalize_path("res://tools/bin/dual_mouse_bridge_linux")
+		var bin_exe: String = exe_dir.path_join("tools/bin/dual_mouse_bridge_linux")
+		var bin_path: String = bin_res if FileAccess.file_exists(bin_res) else (bin_exe if FileAccess.file_exists(bin_exe) else "")
+		if not bin_path.is_empty():
+			var pid: int = OS.create_process(bin_path, ["--wait"], false)
+			if pid > 0:
+				_bridge_pid = pid
+				bridge_status_hint = "Auto-started native Dual-Mouse Bridge"
+				return
+		if not py_path.is_empty():
+			var py_pid: int = OS.create_process("python3", [py_path, "--wait"], false)
+			if py_pid > 0:
+				_bridge_pid = py_pid
+				bridge_status_hint = "Auto-started Python Dual-Mouse Bridge"
+				return
+		bridge_status_hint = "Linux: add user to 'input' group if mice aren't detected"
+	elif OS.has_feature("windows"):
+		var win_res: String = ProjectSettings.globalize_path("res://tools/bin/dual_mouse_bridge_win64.exe")
+		var win_exe: String = exe_dir.path_join("tools/bin/dual_mouse_bridge_win64.exe")
+		var win_path: String = win_res if FileAccess.file_exists(win_res) else (win_exe if FileAccess.file_exists(win_exe) else "")
+		if not win_path.is_empty():
+			var pid: int = OS.create_process(win_path, ["--wait"], false)
+			if pid > 0:
+				_bridge_pid = pid
+				bridge_status_hint = "Auto-started native Dual-Mouse Bridge"
+				return
+		if not py_path.is_empty():
+			var py_pid: int = OS.create_process("python", [py_path, "--wait"], false)
+			if py_pid > 0:
+				_bridge_pid = py_pid
+				bridge_status_hint = "Auto-started Python Dual-Mouse Bridge"
+				return
+		bridge_status_hint = "Launch tools/dual_mouse_bridge.py or play with Gamepad / 1-Mouse"
+	else:
+		if not py_path.is_empty():
+			var py_pid: int = OS.create_process("python3", [py_path, "--wait"], false)
+			if py_pid > 0:
+				_bridge_pid = py_pid
+				bridge_status_hint = "Auto-started Python Dual-Mouse Bridge"
+				return
+		bridge_status_hint = "Dual-Mouse Bridge unavailable – using fallback mode"
 
 
 func _is_any_device_button_down(dev_id: String) -> bool:
