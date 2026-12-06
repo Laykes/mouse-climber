@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/climb_bell.gd" id="1_climb_bell"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_bell"]
+radius = 24.0
+
+[node name="ClimbBell" type="Area2D"]
+collision_layer = 2
+collision_mask = 0
+monitoring = false
+script = ExtResource("1_climb_bell")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_bell")
+
+[node name="CustomSprite" type="Sprite2D" parent="."]
