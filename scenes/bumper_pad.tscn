@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/bumper_pad.gd" id="1_bumper_pad"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_bumper"]
+radius = 28.0
+
+[node name="BumperPad" type="Area2D"]
+collision_layer = 0
+collision_mask = 1
+monitorable = false
+script = ExtResource("1_bumper_pad")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_bumper")
+
+[node name="CustomSprite" type="Sprite2D" parent="."]
