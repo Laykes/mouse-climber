@@ -2,13 +2,14 @@ class_name ClimbHold
 extends Area2D
 
 ## A single climbing hold on the rock wall.
-## Supports NORMAL, CRUMBLE (breaks after brief grab), ICE (slippery), and MOVING rails.
+## Supports NORMAL, CRUMBLE (breaks after brief grab), ICE (slippery), MOVING rails,
+## STICKY (honey release delay), and ORBIT (rotating gear wheel) holds.
 ## Uses deterministic faceted polygon drawing unless CustomSprite has a Texture2D assigned.
 
 signal hold_shattered(hold: ClimbHold)
 
 enum HoldSize { JUG, EDGE, CRIMP }
-enum HoldType { NORMAL, CRUMBLE, ICE, MOVING }
+enum HoldType { NORMAL, CRUMBLE, ICE, MOVING, STICKY, ORBIT }
 
 const LEFT_HAND_COLOR := Color("2dd4bf")
 const RIGHT_HAND_COLOR := Color("fb923c")
@@ -27,6 +28,10 @@ const RIGHT_HAND_COLOR := Color("fb923c")
 @export var move_offset: Vector2 = Vector2.ZERO
 @export var move_speed: float = 1.5
 @export var move_phase: float = 0.0
+@export var sticky_release_delay: float = 0.42
+@export var orbit_radius: float = 85.0
+@export var orbit_speed: float = 1.5
+@export var orbit_phase: float = 0.0
 
 var current_velocity: Vector2 = Vector2.ZERO
 var frame_displacement: Vector2 = Vector2.ZERO
@@ -36,6 +41,7 @@ var _grabbed_by: Array[StringName] = []
 var _poly_points: PackedVector2Array = PackedVector2Array()
 var _bevel_points: PackedVector2Array = PackedVector2Array()
 var _pulse_time: float = 0.0
+var _anim_time: float = 0.0
 
 var _origin_pos: Vector2 = Vector2.ZERO
 var _has_origin: bool = false
@@ -62,12 +68,20 @@ func _ready() -> void:
 	if hold_type == HoldType.MOVING and move_offset != Vector2.ZERO:
 		var t0: float = 0.5 - 0.5 * cos(move_phase)
 		position = _origin_pos + move_offset * t0
+	elif hold_type == HoldType.ORBIT and orbit_radius > 0.0:
+		position = _origin_pos + Vector2(cos(orbit_phase), sin(orbit_phase)) * orbit_radius
 	queue_redraw()
 
 
 func _process(delta: float) -> void:
+	var needs_redraw: bool = false
 	if not _hovered_by.is_empty() or not _grabbed_by.is_empty():
 		_pulse_time += delta * 5.0
+		needs_redraw = true
+	if hold_type == HoldType.STICKY or hold_type == HoldType.ORBIT:
+		_anim_time += delta
+		needs_redraw = true
+	if needs_redraw:
 		queue_redraw()
 
 
@@ -80,6 +94,13 @@ func _physics_process(delta: float) -> void:
 		_move_time += delta
 		var t: float = 0.5 - 0.5 * cos(_move_time * move_speed + move_phase)
 		position = _origin_pos + move_offset * t
+		frame_displacement = position - prev_pos
+		current_velocity = frame_displacement / maxf(delta, 0.0001)
+	elif hold_type == HoldType.ORBIT and orbit_radius > 0.0:
+		var prev_pos: Vector2 = position
+		_move_time += delta
+		var ang: float = _move_time * orbit_speed + orbit_phase
+		position = _origin_pos + Vector2(cos(ang), sin(ang)) * orbit_radius
 		frame_displacement = position - prev_pos
 		current_velocity = frame_displacement / maxf(delta, 0.0001)
 
@@ -136,17 +157,31 @@ func configure(
 		crumble_respawn_duration = float(extra["crumble_respawn_duration"])
 	if extra.has("ice_slip_speed"):
 		ice_slip_speed = float(extra["ice_slip_speed"])
+	if extra.has("sticky_release_delay"):
+		sticky_release_delay = float(extra["sticky_release_delay"])
+	if extra.has("orbit_radius"):
+		orbit_radius = float(extra["orbit_radius"])
+	if extra.has("orbit_speed"):
+		orbit_speed = float(extra["orbit_speed"])
+	if extra.has("orbit_phase"):
+		orbit_phase = float(extra["orbit_phase"])
 
 	_apply_size_and_type_defaults()
 	if hold_type == HoldType.MOVING and move_offset != Vector2.ZERO:
 		var t0: float = 0.5 - 0.5 * cos(move_phase)
 		position = _origin_pos + move_offset * t0
+	elif hold_type == HoldType.ORBIT and orbit_radius > 0.0:
+		position = _origin_pos + Vector2(cos(orbit_phase), sin(orbit_phase)) * orbit_radius
 
 	if is_inside_tree():
 		_sync_collision_shape()
 		_build_rock_geometry()
 		_sync_custom_sprite()
 		queue_redraw()
+
+
+func get_orbit_center() -> Vector2:
+	return _origin_pos if _has_origin else position
 
 
 func can_be_grabbed() -> bool:
@@ -160,12 +195,15 @@ func reset_hold() -> void:
 	_respawn_remaining = 0.0
 	_shake_offset = Vector2.ZERO
 	_move_time = 0.0
+	_anim_time = 0.0
 	frame_displacement = Vector2.ZERO
 	current_velocity = Vector2.ZERO
 	if _has_origin:
 		if hold_type == HoldType.MOVING and move_offset != Vector2.ZERO:
 			var t0: float = 0.5 - 0.5 * cos(move_phase)
 			position = _origin_pos + move_offset * t0
+		elif hold_type == HoldType.ORBIT and orbit_radius > 0.0:
+			position = _origin_pos + Vector2(cos(orbit_phase), sin(orbit_phase)) * orbit_radius
 		else:
 			position = _origin_pos
 	clear_states()
@@ -240,6 +278,10 @@ func _apply_size_and_type_defaults() -> void:
 			base_color = Color("7dd3fc")
 		HoldType.MOVING:
 			base_color = Color("8b7cf6")
+		HoldType.STICKY:
+			base_color = Color("f59e0b")
+		HoldType.ORBIT:
+			base_color = Color("f43f5e")
 		HoldType.NORMAL:
 			pass
 
@@ -337,6 +379,42 @@ func _draw() -> void:
 			HoldType.CRUMBLE:
 				draw_line(off + Vector2(-hold_radius * 0.35, -hold_radius * 0.3), off + Vector2(0.0, 0.0), Color("451a14"), 2.0)
 				draw_line(off + Vector2(0.0, 0.0), off + Vector2(hold_radius * 0.4, hold_radius * 0.28), Color("451a14"), 2.0)
+			HoldType.STICKY:
+				# Glossy honey highlights
+				draw_arc(off + Vector2(-hold_radius * 0.12, -hold_radius * 0.18), hold_radius * 0.46, PI * 1.15, PI * 1.82, 12, Color(1.0, 0.97, 0.80, 0.78), 2.8, true)
+				draw_circle(off + Vector2(-hold_radius * 0.28, -hold_radius * 0.26), hold_radius * 0.14, Color(1.0, 0.98, 0.88, 0.72))
+				# Two animated honey drips underneath
+				var drip_specs: Array[Vector3] = [
+					Vector3(-hold_radius * 0.30, 0.0, 0.82),
+					Vector3(hold_radius * 0.28, 0.52, 0.95),
+				]
+				for spec in drip_specs:
+					var dx: float = spec.x
+					var phase_off: float = spec.y
+					var speed_mul: float = spec.z
+					var cycle: float = fposmod(_anim_time * speed_mul + phase_off, 1.0)
+					var stretch: float = 0.25 + 0.75 * sin(cycle * PI)
+					var start_y: float = hold_radius * 0.55
+					var drip_len: float = hold_radius * (0.45 + 0.65 * stretch)
+					var tip := off + Vector2(dx, start_y + drip_len)
+					draw_line(off + Vector2(dx, start_y), tip, Color("f59e0b"), 3.2, true)
+					draw_circle(tip, 3.4 + 1.1 * stretch, Color("fbbf24"))
+					draw_circle(tip + Vector2(-1.0, -1.0), 1.3, Color(1.0, 0.96, 0.78, 0.85))
+			HoldType.ORBIT:
+				# Metallic gear-teeth outer ring + brass axle center dot
+				var tooth_count: int = 8
+				var gear_rot: float = _move_time * orbit_speed + orbit_phase
+				var inner_r: float = hold_radius * 0.86
+				var outer_r: float = hold_radius * 1.24
+				for t_idx in tooth_count:
+					var a: float = gear_rot + (TAU * float(t_idx)) / float(tooth_count)
+					var dir := Vector2(cos(a), sin(a))
+					draw_line(off + dir * inner_r, off + dir * outer_r, Color("94a3b8"), 4.2, true)
+					draw_line(off + dir * (inner_r + 1.5), off + dir * (outer_r - 0.5), Color("e2e8f0"), 1.8, true)
+				draw_arc(off, hold_radius * 0.76, 0.0, TAU, 24, Color("cbd5e1"), 2.4, true)
+				draw_circle(off, hold_radius * 0.38, Color("334155"))
+				draw_circle(off, hold_radius * 0.23, Color("eab308"))
+				draw_circle(off + Vector2(-1.5, -1.5), hold_radius * 0.09, Color("fef08a"))
 
 		var border_pts := PackedVector2Array(draw_pts)
 		border_pts.append(draw_pts[0])
@@ -347,6 +425,10 @@ func _draw() -> void:
 			outline_color = Color(0.88, 0.97, 1.0, 0.92)
 		elif hold_type == HoldType.MOVING:
 			outline_color = Color(0.82, 0.78, 1.0, 0.9)
+		elif hold_type == HoldType.STICKY:
+			outline_color = Color(1.0, 0.88, 0.45, 0.92)
+		elif hold_type == HoldType.ORBIT:
+			outline_color = Color(0.95, 0.80, 0.84, 0.92)
 		if not _grabbed_by.is_empty():
 			outline_color = _pick_hand_color(_grabbed_by[0])
 			outline_width = 3.5
