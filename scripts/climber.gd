@@ -465,10 +465,8 @@ func _physics_process(delta: float) -> void:
 			if drop_px >= big_fall_threshold_px:
 				var drop_m: float = drop_px / 60.0
 				_splat_timer = 0.95
-				_play_sfx(_sfx_splat, -0.5)
 				if _vfx != null:
 					_vfx.spawn_splat_dust(global_position + Vector2(0.0, 34.0), clampf(drop_m / 8.0, 0.8, 2.2))
-					_vfx.spawn_floating_callout(global_position + Vector2(0.0, -44.0), "SPLAT!", Color("f87171"), 1.3)
 				big_fall_landed.emit(drop_m)
 			elif pre_impact_vy > 240.0:
 				_play_sfx(_sfx_land, -4.0)
@@ -591,20 +589,12 @@ func _check_hand_world_interactions(hand_name: StringName, hand_world_pos: Vecto
 	for bird in _birds:
 		if not is_instance_valid(bird):
 			continue
-		if bird.try_swat(hand_world_pos):
-			_play_sfx(_sfx_bird_squawk, -2.0)
-			if _vfx != null:
-				_vfx.spawn_feathers(bird.global_position)
-				_vfx.spawn_floating_callout(bird.global_position + Vector2(0.0, -24.0), "SWATTED!", Color("fef08a"), 1.05)
+		bird.try_swat(hand_world_pos)
 
 	for bell in _bells:
 		if not is_instance_valid(bell):
 			continue
-		if bell.try_ring(hand_world_pos, hand_name):
-			_play_sfx(_sfx_bell_ding, -2.0)
-			if _vfx != null:
-				_vfx.spawn_sparks(bell.global_position, Color("fde047"), 16)
-				_vfx.spawn_floating_callout(bell.global_position + Vector2(0.0, -28.0), "DING!", Color("fde047"), 1.15)
+		bell.try_ring(hand_world_pos, hand_name)
 
 
 func _apply_arm_constraint(h: Dictionary, delta: float) -> void:
@@ -664,11 +654,8 @@ func _anchor_hand(h: Dictionary, hold: ClimbHold) -> void:
 
 	if is_clutch_save:
 		_clutch_timer = 0.9
-		_play_sfx(_sfx_clutch_save, -1.0)
 		if _vfx != null:
 			_vfx.spawn_chalk_burst(hold.global_position, Color(0.98, 0.99, 1.0), 18)
-			_vfx.spawn_sparks(hold.global_position, Color("fde047"), 20)
-			_vfx.spawn_floating_callout(hold.global_position + Vector2(0.0, -34.0), "CLUTCH SAVE!", Color("fde047"), 1.25)
 		clutch_save_triggered.emit(saved_drop_m, hand_name)
 	else:
 		if hold.hold_type == ClimbHold.HoldType.STICKY:

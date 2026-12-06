@@ -244,9 +244,9 @@ func _draw_procedural_bird() -> void:
 
 	# Back wing
 	var back_wing := PackedVector2Array([
-		Vector2(-dir_x * 4.0, -2.0),
-		Vector2(-dir_x * 14.0, -14.0 - wing_flap * 0.7),
-		Vector2(dir_x * 5.0, -8.0 - wing_flap * 0.45),
+		Vector2(-dir_x * 4.0, -3.0),
+		Vector2(-dir_x * 14.0, -14.0 - wing_flap * 0.45),
+		Vector2(dir_x * 5.0, -7.0 - wing_flap * 0.25),
 	])
 	draw_colored_polygon(back_wing, wing_col.darkened(0.2))
 
@@ -263,10 +263,9 @@ func _draw_procedural_bird() -> void:
 
 	# Front articulated wing
 	var front_wing := PackedVector2Array([
-		Vector2(-dir_x * 2.0, 1.0),
-		Vector2(-dir_x * 12.0, -11.0 + wing_flap),
-		Vector2(dir_x * 2.0, -6.0 + wing_flap * 0.8),
-		Vector2(dir_x * 8.0, 2.0),
+		Vector2(-dir_x * 4.0, 2.0),
+		Vector2(-dir_x * 13.0, -10.0 + wing_flap * 0.55),
+		Vector2(dir_x * 7.0, 2.0),
 	])
 	draw_colored_polygon(front_wing, wing_col)
 

@@ -65,7 +65,6 @@ var _hats_at_run_start: Array[String] = []
 @onready var _camera: Camera2D = $Camera2D
 @onready var _ui_sfx: AudioStreamPlayer = $UiSfxPlayer
 @onready var _event_sfx: AudioStreamPlayer = $EventSfxPlayer
-@onready var _wind_audio: AudioStreamPlayer = $WindAudioPlayer
 
 # HUD nodes
 @onready var _hud: Control = $UI/HUD
@@ -128,7 +127,6 @@ var _sfx_splat: AudioStreamWAV
 var _sfx_bell: AudioStreamWAV
 var _sfx_bumper: AudioStreamWAV
 var _sfx_bird_squawk: AudioStreamWAV
-var _sfx_wind_loop: AudioStreamWAV
 
 
 func _ready() -> void:
@@ -170,16 +168,14 @@ func _exit_tree() -> void:
 	_reset_hit_stop()
 
 
-func _physics_process(delta: float) -> void:
+func _physics_process(_delta: float) -> void:
 	if state == GameState.PLAYING:
 		var wind_vec: Vector2 = _world.compute_wind_at(_climber.global_position)
 		if _climber.has_method("set_external_wind"):
 			_climber.call("set_external_wind", wind_vec)
-		_update_wind_audio(wind_vec.length(), delta)
 	else:
 		if _climber.has_method("set_external_wind"):
 			_climber.call("set_external_wind", Vector2.ZERO)
-		_update_wind_audio(0.0, delta)
 
 
 func _process(delta: float) -> void:
@@ -409,11 +405,6 @@ func _init_audio() -> void:
 	_sfx_bell = ProceduralSFX.create_bell_ding_sound()
 	_sfx_bumper = ProceduralSFX.create_bumper_sound()
 	_sfx_bird_squawk = ProceduralSFX.create_bird_squawk_sound()
-	if DisplayServer.get_name() != "headless":
-		_sfx_wind_loop = ProceduralSFX.create_wind_loop()
-		if _wind_audio != null:
-			_wind_audio.stream = _sfx_wind_loop
-			_wind_audio.volume_db = -80.0
 
 
 func _load_persistent_data() -> void:
@@ -933,7 +924,6 @@ func _on_climber_big_fall_landed(drop_meters: float) -> void:
 			splat_msg += "\n" + blame_text
 	_show_toast(splat_msg, 3.6)
 
-	_vfx_spawner.spawn_splat_dust(_climber.global_position + Vector2(0.0, 34.0), clampf(drop_meters / 8.0, 0.85, 2.2))
 	_vfx_spawner.spawn_floating_callout(
 		_climber.global_position + Vector2(0.0, -56.0),
 		"SPLAT! -%.1fm" % drop_meters,
@@ -957,10 +947,8 @@ func _on_climber_hold_slipped(hand: StringName, reason: String) -> void:
 	_last_fall_cause = reason
 	var hpos: Vector2 = _climber.get_hand_world_position(hand)
 	if reason == "ice":
-		_vfx_spawner.spawn_ice_shards(hpos, 10)
 		_show_toast("Ice – slipped!")
 	elif reason == "crumble":
-		_vfx_spawner.spawn_rock_debris(hpos, Color("c2594a"), 12)
 		_show_toast("Hold shattered!")
 	elif reason == "tension":
 		_vfx_spawner.spawn_sparks(hpos, Color("f87171"), 8)
@@ -1355,21 +1343,6 @@ func _play_event_sfx(stream: AudioStreamWAV, volume_db: float = 0.0) -> void:
 	_event_sfx.stream = stream
 	_event_sfx.volume_db = volume_db
 	_event_sfx.play()
-
-
-func _update_wind_audio(wind_strength: float, delta: float) -> void:
-	if DisplayServer.get_name() == "headless" or _wind_audio == null or _sfx_wind_loop == null:
-		return
-	var active: bool = wind_strength > 10.0 and state == GameState.PLAYING
-	if active:
-		if not _wind_audio.playing:
-			_wind_audio.play()
-		var target_db: float = lerpf(-22.0, -9.0, clampf(wind_strength / 460.0, 0.0, 1.0))
-		_wind_audio.volume_db = lerpf(_wind_audio.volume_db, target_db, clampf(delta * 6.0, 0.0, 1.0))
-	elif _wind_audio.playing:
-		_wind_audio.volume_db = lerpf(_wind_audio.volume_db, -52.0, clampf(delta * 5.0, 0.0, 1.0))
-		if _wind_audio.volume_db <= -46.0:
-			_wind_audio.stop()
 
 
 func _dmi() -> Node:

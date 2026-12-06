@@ -1,111 +1,103 @@
-# Two Mice Climbing (Godot 4 Parkour Prototype)
+# Two Mice Climbing (Godot 4 Streamer Edition)
 
-A physics-based, streamer-friendly 2D climbing parkour game in Godot 4 (GDScript) where **the left and right hands are controlled independently with two physical mice**.  
-All graphics and sound effects are generated procedurally and can be swapped out at any time using drop-in sprites (see [ART_GUIDE.md](ART_GUIDE.md)).
+Ein physikbasierter, streamer-tauglicher 2D-Kletter-Parcours in Godot 4 (GDScript), bei dem **linke und rechte Hand getrennt mit zwei physischen Mäusen** gesteuert werden – solo oder im **2-Spieler-Koop („2 Leute, 1 Körper“)**.  
+Alle Grafiken und Soundeffekte werden prozedural erzeugt und lassen sich über Drop-in-Sprites jederzeit austauschen (siehe [ART_GUIDE.md](ART_GUIDE.md)).
 
-## Features & Parkour Mechanics
+## Features & Parkour-Mechaniken
 
-- **Dyno Jumps (Momentum & Launch):** Pull a hold quickly downward/sideways and release with momentum to launch the climber across wide gaps.
-- **4 Hold Types:**
-  - **Normal (`JUG`, `EDGE`, `CRIMP`)** – reliable grip in three sizes.
-  - **Crumble Holds (`CRUMBLE`)** – shake, crack, and break after ~1.25 s (respawn after ~3.2 s).
-  - **Ice Holds (`ICE`)** – cause your hand to slip downward continuously until you lose your grip.
-  - **Moving Rails (`MOVING`)** – motorized holds on rails that carry you along and transfer momentum on release.
-- **Spring Pads (`SpringPad`):** Launch the climber upward with a "BOING!" toward the next stage on contact.
-- **Solid Overhangs & Slopes:** Block direct routes or deflect falls.
-- **6 Skill-Check Stages (~76 m tower, no checkpoints):**
-  1. `Base Camp` (0–11 m) – Warm-up
-  2. `Momentum & Dyno` (11–23 m) – Dyno gaps & first spring pad
-  3. `Crumble Wall` (23–35 m) – Speed test on breaking holds
-  4. `Ice & Overhang` (35–49 m) – Slippery ice around a massive overhang
-  5. `Rail Parkour` (49–63 m) – Timing on moving holds
-  6. `Summit Gauntlet` (63–76 m) – Final combination climb to the summit
-- **Streamer HUD & Practice Mode:** Stage banners, fall counter, peak height reached, camera shake on dynos/falls, plus an optional **"Practice Stage"** selector directly in the pause menu (`ESC`).
-
-## Project Structure
-
-- `project.godot` – Godot 4 project configuration & `DualMouseInput` autoload
-- `scenes/main.tscn` – Main scene with world, climber, camera, and UI overlays
-- `scenes/climber.tscn` – Climber (`CharacterBody2D`) with `Line2D` arms & `CustomVisuals/BodySprite`
-- `scenes/hold.tscn` – Climbing hold (`Area2D`) with `CustomSprite`
-- `scenes/spring_pad.tscn` – Spring pad (`Area2D`) with `CustomSprite`
-- `scripts/dual_mouse_input.gd` – Autoload singleton for UDP raw input & 1-mouse fallback
-- `scripts/climber.gd` – Hand control, dyno physics, ice slipping, moving-hold carry & tension limits
-- `scripts/hold.gd` – Hold types (`NORMAL`, `CRUMBLE`, `ICE`, `MOVING`) and visual feedback
-- `scripts/spring_pad.gd` – Spring pad logic & squash/stretch animation
-- `scripts/level_sections.gd` – Modular definitions of all 6 skill-check stages
-- `scripts/climbing_world.gd` – Tower assembly, platforms, rails, and summit zone
-- `scripts/procedural_sfx.gd` – Procedural sound generation (`AudioStreamWAV`)
-- `scripts/main.gd` – Game states, calibration, HUD, camera shake, practice teleport & victory overlay
-- `tools/dual_mouse_bridge.py` – Cross-platform raw input UDP bridge (Linux `evdev` / Windows `WM_INPUT`)
-- `tests/verify_project.gd` – Automated headless test for input, route, dyno & mechanics
-- `ART_GUIDE.md` – Guide for replacing sprites and adding new stages
+- **Zero-Friction Dual-Mouse Bridge (`tools/native_bridge/`):**
+  - Beim Spielstart startet Godot automatisch die native C-Raw-Input-Bridge (`tools/bin/dual_mouse_bridge_linux` unter Linux bzw. `tools/bin/dual_mouse_bridge_win64.exe` unter Windows) – Fallback auf `tools/dual_mouse_bridge.py` bleibt erhalten.
+  - **3-Sekunden „Shake Both Mice“-Kalibrierung** direkt im Startbildschirm, inkl. On-Screen-**Dual-Mouse-Visualizer** (`F2`), damit Zuschauer beide Hände jederzeit sehen.
+- **4 Eingabe- & Spielmodi:**
+  - **Solo (2 Mäuse)**, **2-Spieler-Koop (2 Mäuse, 1 Körper)** mit Live-**Blame-Tracker**, **1-Maus + Tastatur** sowie **Twin-Stick Gamepad** (Left/Right Stick + L1/L2 & R1/R2).
+  - **Purist (No Checkpoints)** als Standard mit `★ PURIST`-Badge oder optionaler **Checkpoint-Modus** (Glocken & Stages als Respawn-Punkt).
+- **Dyno-Sprünge & 6 Griff-Typen (`scripts/hold.gd`):**
+  - **Normal (`JUG`, `EDGE`, `CRIMP`)** – stabiler Halt in drei Größen.
+  - **Bröckel-Griffe (`CRUMBLE`)** – zittern, reißen ein und zerbrechen nach ~1,25 s (respawnen nach ~3,2 s).
+  - **Eis-Griffe (`ICE`)** – du rutschst kontinuierlich nach unten ab und verlierst nach kurzer Zeit den Halt.
+  - **Gleitschienen (`MOVING`)** – motorisierte Griffe auf Schienen, die Schwung beim Loslassen mitgeben.
+  - **Klebrige Griffe (`STICKY`)** – Honig-Griffe kleben nach dem Loslassen ~0,42 s fest und schlucken Dyno-Schwung.
+  - **Drehrad-Griffe (`ORBIT`)** – rotierende Zahnrad-Griffe, die den Kletterer im Kreis mitführen und wegschleudern.
+- **Hazards & Interaktive Elemente:**
+  - **Sprungpolster (`SpringPad`)** – katapultieren den Kletterer mit „BOING!“ nach oben.
+  - **Pinball-Bumper (`BumperPad`)** – schleudern den Kletterer bei Berührung radial ab.
+  - **Windböen (`WindZone`)** – angekündigte Böen mit sichtbaren Windstreifen und dynamischem Wind-Audio.
+  - **Patrouillierende Vögel (`HazardBird`)** – stoßen dich bei Kontakt ab, lassen sich aber mit einer freien Hand wegklatschen (`SWATTED!`).
+  - **Gipfel- & Checkpoint-Glocken (`ClimbBell`)** – mit freier Hand anschlagen für `DING!` / Checkpoint-Speicherung.
+- **10 Biome & ~227 m Rage-Turm (`scripts/level_sections.gd`):**
+  1. `Base Camp` (0–12 m) – Aufwärmen & erste Glocke
+  2. `Canyon Dynos` (12–33 m) – Dyno-Lücken & Sprungpolster
+  3. `Crumble Ruins` (33–55 m) – Bröckel-Ketten & offener Fall-Schacht
+  4. `Gale Ridge` (55–78 m) – Windböen & Schrägen
+  5. `Glacier Overhang` (78–103 m) – Eiswand um massiven Überhang
+  6. `Honeycomb Hive` (103–126 m) – Klebrige Honig-Griffe & Bumper
+  7. `Clockwork Foundry` (126–150 m) – Rotierende `ORBIT`-Zahnräder
+  8. `Sky Rails` (150–175 m) – Gegenläufige Gleitschienen & Sprungpolster
+  9. `Storm Spire` (175–201 m) – Sturmwind, Vögel, Eis & Bumper
+  10. `Summit Gauntlet` (201–227 m) – Finaler Mix bis zur Gipfel-Plattform
+- **Streamer-Juice, PB-Geist & Meta-Progression:**
+  - **Clutch-Save-Erkennung:** Millisekunden-Rettungen aus dem freien Fall mit Hit-Stop, Funken, Sound & Zoom-Punch.
+  - **Ausdrucksstarker Kletterer:** Dynamische Gesichter (`CALM`, `STRAIN`, `PANIC`, `SPLAT`, `CLUTCH`), Physik-Schal und freischaltbare Hüte (*Hard Hat, Ninja Headband, Clown Nose & Wig, Viking Helmet, Summit Crown*).
+  - **Live-Fall-Drama & Wand-Marker:** Live-Fallzähler, verlorene Zeit beim Splat, **PB-Höhenlinie** & **RIP-Sturzmarker** direkt an der Felswand, **PB-Ghost-Racing**, **LiveSplit Stage Splits** (`F3`) und eine **Run Summary Card** mit Rang (`S+`–`C`) inkl. PNG-Export am Gipfel.
 
 ---
 
-## Getting Started
+## Starten
 
-### 1. Launch the Game
-Run from the project folder via the command line or the Godot editor:
+### 1. Spiel starten
+Im Projektordner über die Kommandozeile oder den Godot-Editor:
 
 ```bash
 godot --path .
 ```
 
-### 2. Start the Dual-Mouse Bridge (for true 2-mouse raw input)
-Standard Godot merges all mice into a single OS-level cursor. The Python bridge reads each mouse separately and streams relative movement + clicks locally over UDP (`127.0.0.1:4242`) to Godot.
-
-#### Linux (`evdev` – X11 & Wayland)
-Requirements: Python 3 and `python-evdev`.
-
-To allow read access to `/dev/input/event*`, your user must belong to the `input` group:
+Godot startet die native Dual-Mouse-Bridge beim Start automatisch (sofern vorhanden). Falls unter Linux noch keine Mäuse gelesen werden dürfen, Benutzer einmalig der Gruppe `input` hinzufügen und neu anmelden:
 
 ```bash
 sudo usermod -aG input $USER
 ```
-Log out and log back in once so the group membership takes effect. Then run:
 
+### 2. Native Dual-Mouse-Bridge manuell bauen / testen
+Der C-Quellcode liegt in `tools/native_bridge/dual_mouse_bridge.c`:
+
+#### Linux (`evdev` – X11 & Wayland)
 ```bash
-python3 tools/dual_mouse_bridge.py --list
-python3 tools/dual_mouse_bridge.py
+bash tools/native_bridge/build.sh
+./tools/bin/dual_mouse_bridge_linux --list
 ```
 
-For a quick test without changing groups:
-
-```bash
-sudo python3 tools/dual_mouse_bridge.py
-```
-
-#### Windows (Win32 `WM_INPUT`)
+#### Windows (`Win32 WM_INPUT`)
 ```powershell
-python tools\dual_mouse_bridge.py
+gcc -O2 tools\native_bridge\dual_mouse_bridge.c -o tools\bin\dual_mouse_bridge_win64.exe -lws2_32 -luser32
 ```
 
----
-
-## Controls & Shortcuts
-
-### 2-Mouse Mode (Bridge Active)
-- **Move mouse:** Moves the corresponding free hand within arm reach.
-- **Hold mouse button** (over a hold): Latches the hand onto the hold.
-- **Pull:** Pulls the body upward or sideways from the anchored hold.
-- **Dyno Jump:** While gripping, pull quickly downward/sideways and **release** mid-swing.
-
-### 1-Mouse Test Mode (Fallback)
-- **LMB / RMB:** Grab & pull with left / right hand
-- **Tab / Mouse Wheel:** Switch the active free hand
-- **Keyboard alternative:** `WASD` + `Shift`/`Q` (left) and `Arrow keys` + `Space`/`E` (right)
-
-### General Keys
-- `ESC`: Pause menu (per-mouse sensitivity + **"Practice Stage"** selector)
-- `F1`: Toggle between `2-Mouse Bridge` and `1-Mouse Test Mode`
-- `R`: Instant restart at the ground (`0 m`)
+*(Alternativ bleibt weiterhin `python3 tools/dual_mouse_bridge.py` verfügbar.)*
 
 ---
 
-## Key Tuning Parameters (`scripts/climber.gd`)
+## Steuerung & Shortcuts
 
-- **Arm & Grip:** `max_arm_reach` (`175.0`), `max_arm_tension_break` (`240.0`), `hand_grab_radius` (`22.0`)
-- **Pull & Gravity:** `pull_impulse_gain` (`4.5`), `direct_pull_assist` (`0.45`), `gravity` (`980.0`), `hang_gravity_scale` (`0.34`)
-- **Dyno Jumps:** `dyno_min_pull_distance` (`36.0`), `dyno_launch_gain` (`9.2`), `max_dyno_speed` (`760.0`), `dyno_window_frames` (`7`)
-- **Per-Mouse Sensitivity:** Adjustable separately in the pause menu (`ESC`) from `0.10x` to `3.00x`.
+### Im 2-Mäuse-Modus (Solo oder Koop)
+- **Maus bewegen:** Bewegt die jeweilige freie Hand innerhalb der Armreichweite (und schlägt Glocken / verscheucht Vögel).
+- **Maustaste gedrückt halten** (über einem Griff): Hand rastet ein.
+- **Ziehen:** Zieht den Körper am Griff hoch bzw. seitlich.
+- **Dyno-Sprung:** Mit gedrückter Taste schnell nach unten/zur Seite ziehen und im Schwung **loslassen**.
+
+### Im 1-Maus- & Tastatur-Modus / Twin-Stick Gamepad
+- **1-Maus:** `LMB / RMB` greifen, `Tab / Mausrad` freie Hand wechseln; alternativ `WASD + Shift/Q` (links) und `Pfeiltasten + Space/E` (rechts).
+- **Twin-Stick Gamepad:** Linker/Rechter Stick bewegen die Hände, `L1/L2` & `R1/R2` greifen.
+
+### Allgemeine Shortcuts
+- `ESC`: Pause-Menü (Sensitivität pro Maus, Koop, Checkpoint-Modus, Hüte, PB-Geist, **„Ebene üben“**-Auswahl)
+- `F1`: Zwischen `Dual-Mouse` und `1-Maus / Gamepad` umschalten
+- `F2`: On-Screen `DualMouseWidget` ein-/ausblenden
+- `F3`: LiveSplit-Stage-Splits ein-/ausblenden
+- `R`: Sofortiger Neustart am Boden (oder Respawn am letzten Checkpoint im Checkpoint-Modus)
+
+---
+
+## Verifikation
+
+```bash
+godot --headless --path . --script res://tests/verify_project.gd
+```
