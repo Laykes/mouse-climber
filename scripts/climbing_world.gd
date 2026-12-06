@@ -2,7 +2,8 @@ class_name ClimbingWorld
 extends Node2D
 
 ## Modular vertical climbing tower built from Skill-Check Ebenen in LevelSections.
-## Builds background sky, cliff geometry, platforms, overhangs, slopes, rails, holds, and spring pads.
+## Builds background biomes, cliff geometry, platforms, overhangs, slopes, rails, holds,
+## spring pads, wind zones, bumper pads, hazard birds, and interactive bells.
 
 signal summit_reached()
 
@@ -12,18 +13,28 @@ const CLIMBER_SPAWN: Vector2 = Vector2(0.0, -40.0)
 
 const HOLD_SCENE: PackedScene = preload("res://scenes/hold.tscn")
 const SPRING_PAD_SCENE: PackedScene = preload("res://scenes/spring_pad.tscn")
+const WIND_ZONE_SCENE: PackedScene = preload("res://scenes/wind_zone.tscn")
+const BUMPER_PAD_SCENE: PackedScene = preload("res://scenes/bumper_pad.tscn")
+const HAZARD_BIRD_SCENE: PackedScene = preload("res://scenes/hazard_bird.tscn")
+const CLIMB_BELL_SCENE: PackedScene = preload("res://scenes/climb_bell.tscn")
 
 var summit_y: float = -4560.0
 var sections: Array[Dictionary] = []
 
 var _holds: Array[ClimbHold] = []
 var _spring_pads: Array[SpringPad] = []
+var _wind_zones: Array[WindZone] = []
+var _bumper_pads: Array[BumperPad] = []
+var _birds: Array[HazardBird] = []
+var _bells: Array[ClimbBell] = []
+var _biome_renderer: BiomeRenderer = null
 var _summit_triggered: bool = false
 
 
 func _ready() -> void:
 	_prepare_sections()
 	_build_sky_and_mountains()
+	_build_biome_renderer()
 	_build_cliff_and_base()
 	_build_sections_content()
 	_build_altitude_markers()
@@ -36,6 +47,44 @@ func get_holds() -> Array[ClimbHold]:
 
 func get_spring_pads() -> Array[SpringPad]:
 	return _spring_pads
+
+
+func get_wind_zones() -> Array[WindZone]:
+	return _wind_zones
+
+
+func get_bumper_pads() -> Array[BumperPad]:
+	return _bumper_pads
+
+
+func get_birds() -> Array[HazardBird]:
+	return _birds
+
+
+func get_bells() -> Array[ClimbBell]:
+	return _bells
+
+
+func get_biome_renderer() -> BiomeRenderer:
+	return _biome_renderer
+
+
+func compute_wind_at(pos: Vector2) -> Vector2:
+	var total_wind := Vector2.ZERO
+	for wz in _wind_zones:
+		if is_instance_valid(wz) and wz.contains_point(pos):
+			total_wind += wz.get_current_wind_force()
+	return total_wind
+
+
+func refresh_wall_markers(
+	pb_meters: float,
+	rip_markers: Array[Dictionary],
+	checkpoint_y: float,
+	checkpoint_active: bool
+) -> void:
+	if _biome_renderer != null and is_instance_valid(_biome_renderer):
+		_biome_renderer.set_markers(pb_meters, rip_markers, checkpoint_y, checkpoint_active)
 
 
 func get_section_count() -> int:
@@ -79,6 +128,18 @@ func reset_world() -> void:
 	for hold in _holds:
 		if is_instance_valid(hold):
 			hold.reset_hold()
+	for pad in _spring_pads:
+		if is_instance_valid(pad):
+			pad.reset_pad()
+	for wz in _wind_zones:
+		if is_instance_valid(wz):
+			wz.reset_zone()
+	for bird in _birds:
+		if is_instance_valid(bird):
+			bird.reset_bird()
+	for bell in _bells:
+		if is_instance_valid(bell):
+			bell.reset_bell()
 
 
 func is_position_in_summit_zone(climber_pos: Vector2) -> bool:
@@ -158,14 +219,24 @@ func _build_sky_and_mountains() -> void:
 	add_child(far_range)
 
 
+func _build_biome_renderer() -> void:
+	_biome_renderer = BiomeRenderer.new()
+	_biome_renderer.name = "BiomeRenderer"
+	add_child(_biome_renderer)
+	_biome_renderer.setup(sections, summit_y, START_FLOOR_Y, PIXELS_PER_METER)
+
+
 func _build_cliff_and_base() -> void:
 	var cliff_pts := PackedVector2Array()
 	var shadow_pts := PackedVector2Array()
+	var left_edge_pts := PackedVector2Array()
+	var right_edge_pts := PackedVector2Array()
 
 	cliff_pts.append(Vector2(-360.0, 220.0))
 	shadow_pts.append(Vector2(45.0, 220.0))
+	left_edge_pts.append(Vector2(-360.0, START_FLOOR_Y))
 
-	var step_count: int = 12
+	var step_count: int = 20
 	for s in range(1, step_count):
 		var frac: float = float(s) / float(step_count)
 		var y: float = lerpf(START_FLOOR_Y, summit_y, frac)
@@ -173,9 +244,12 @@ func _build_cliff_and_base() -> void:
 		var mid_x: float = 40.0 + cos(float(s) * 1.4) * 55.0
 		cliff_pts.append(Vector2(left_x, y))
 		shadow_pts.append(Vector2(mid_x, y))
+		left_edge_pts.append(Vector2(left_x, y))
 
 	cliff_pts.append(Vector2(-200.0, summit_y))
 	cliff_pts.append(Vector2(240.0, summit_y))
+	left_edge_pts.append(Vector2(-200.0, summit_y))
+	right_edge_pts.append(Vector2(240.0, summit_y))
 	shadow_pts.append(Vector2(115.0, summit_y))
 	shadow_pts.append(Vector2(240.0, summit_y))
 
@@ -185,21 +259,32 @@ func _build_cliff_and_base() -> void:
 		var right_x: float = 365.0 + cos(float(s) * 1.7) * 28.0 - frac * 90.0
 		cliff_pts.append(Vector2(right_x, y))
 		shadow_pts.append(Vector2(right_x, y))
+		right_edge_pts.append(Vector2(right_x, y))
 
 	cliff_pts.append(Vector2(360.0, 220.0))
 	shadow_pts.append(Vector2(360.0, 220.0))
+	right_edge_pts.append(Vector2(360.0, START_FLOOR_Y))
 
+	# Semi-translucent cliff rock so BiomeRenderer (-12) tints each biome while holds stay high-contrast
 	var cliff := Polygon2D.new()
 	cliff.z_index = -10
-	cliff.color = Color("2f3948")
+	cliff.color = Color(0.14, 0.18, 0.25, 0.76)
 	cliff.polygon = cliff_pts
 	add_child(cliff)
 
 	var shadow_facet := Polygon2D.new()
 	shadow_facet.z_index = -9
-	shadow_facet.color = Color("232b38")
+	shadow_facet.color = Color(0.08, 0.11, 0.17, 0.46)
 	shadow_facet.polygon = shadow_pts
 	add_child(shadow_facet)
+
+	for edge_pts in [left_edge_pts, right_edge_pts]:
+		var rim := Line2D.new()
+		rim.z_index = -8
+		rim.width = 3.0
+		rim.default_color = Color(0.75, 0.85, 0.96, 0.22)
+		rim.points = edge_pts
+		add_child(rim)
 
 	# Start ground platform
 	var ground_visual := Polygon2D.new()
@@ -308,12 +393,71 @@ func _build_sections_content() -> void:
 			add_child(pad)
 			_spring_pads.append(pad)
 
-		# Holds (+ visible track lines for MOVING holds)
+		# Wind zones
+		var wind_specs_var: Variant = sec.get("wind_zones", [])
+		if wind_specs_var is Array:
+			for wz_item in wind_specs_var as Array:
+				var wz_spec: Dictionary = wz_item as Dictionary
+				var wz := WIND_ZONE_SCENE.instantiate() as WindZone
+				var wz_pos: Vector2 = (wz_spec["pos"] as Vector2) + Vector2(0.0, base_y)
+				var wz_size: Vector2 = wz_spec.get("size", Vector2(360.0, 220.0)) as Vector2
+				var wz_force: Vector2 = wz_spec.get("force", Vector2(420.0, 0.0)) as Vector2
+				var wz_period: float = float(wz_spec.get("period", 4.2))
+				var wz_duration: float = float(wz_spec.get("duration", 1.8))
+				wz.z_index = -3
+				wz.configure(wz_pos, wz_size, wz_force, wz_period, wz_duration)
+				add_child(wz)
+				_wind_zones.append(wz)
+
+		# Bumper pads
+		var bumper_specs_var: Variant = sec.get("bumper_pads", [])
+		if bumper_specs_var is Array:
+			for bp_item in bumper_specs_var as Array:
+				var bp_spec: Dictionary = bp_item as Dictionary
+				var bp := BUMPER_PAD_SCENE.instantiate() as BumperPad
+				var bp_pos: Vector2 = (bp_spec["pos"] as Vector2) + Vector2(0.0, base_y)
+				var bp_radius: float = float(bp_spec.get("radius", 28.0))
+				var bp_speed: float = float(bp_spec.get("bounce_speed", 640.0))
+				bp.configure(bp_pos, bp_radius, bp_speed)
+				add_child(bp)
+				_bumper_pads.append(bp)
+
+		# Hazard birds
+		var bird_specs_var: Variant = sec.get("birds", [])
+		if bird_specs_var is Array:
+			for bird_item in bird_specs_var as Array:
+				var bird_spec: Dictionary = bird_item as Dictionary
+				var bird := HAZARD_BIRD_SCENE.instantiate() as HazardBird
+				var bird_pos: Vector2 = (bird_spec["pos"] as Vector2) + Vector2(0.0, base_y)
+				var bird_offset: Vector2 = bird_spec.get("patrol_offset", Vector2(260.0, 0.0)) as Vector2
+				var bird_speed: float = float(bird_spec.get("speed", 1.4))
+				var bird_kb: float = float(bird_spec.get("knockback_speed", 460.0))
+				bird.z_index = 4
+				bird.configure(bird_pos, bird_offset, bird_speed, bird_kb)
+				add_child(bird)
+				_birds.append(bird)
+
+		# Interactive bells
+		var bell_specs_var: Variant = sec.get("bells", [])
+		if bell_specs_var is Array:
+			for bell_item in bell_specs_var as Array:
+				var bell_spec: Dictionary = bell_item as Dictionary
+				var bell := CLIMB_BELL_SCENE.instantiate() as ClimbBell
+				var bell_pos: Vector2 = (bell_spec["pos"] as Vector2) + Vector2(0.0, base_y)
+				var bell_label: String = str(bell_spec.get("label", "BELL"))
+				var bell_cp: bool = bool(bell_spec.get("is_checkpoint", false))
+				bell.z_index = 2
+				bell.configure(bell_pos, bell_label, bell_cp, sec_idx)
+				add_child(bell)
+				_bells.append(bell)
+
+		# Holds (+ visible track lines for MOVING and ORBIT holds)
 		for hold_spec in sec["holds"]:
 			var world_pos: Vector2 = (hold_spec["pos"] as Vector2) + Vector2(0.0, base_y)
 			var h_size: ClimbHold.HoldSize = hold_spec["size"]
 			var h_type: ClimbHold.HoldType = hold_spec["type"]
-			var extra: Dictionary = hold_spec.get("extra", {})
+			var extra_var: Variant = hold_spec.get("extra", {})
+			var extra: Dictionary = extra_var as Dictionary if extra_var is Dictionary else {}
 
 			if h_type == ClimbHold.HoldType.MOVING and extra.has("move_offset"):
 				var offset: Vector2 = extra["move_offset"] as Vector2
@@ -321,6 +465,8 @@ func _build_sections_content() -> void:
 
 			var hold := HOLD_SCENE.instantiate() as ClimbHold
 			hold.configure(world_pos, h_size, h_type, extra)
+			if h_type == ClimbHold.HoldType.ORBIT and hold.orbit_radius > 0.0:
+				_build_orbit_track(hold.get_orbit_center(), hold.orbit_radius)
 			add_child(hold)
 			_holds.append(hold)
 
@@ -443,6 +589,61 @@ func _build_moving_rail(start_pos: Vector2, end_pos: Vector2) -> void:
 	rail_fg.default_color = Color(0.65, 0.58, 0.98, 0.55)
 	rail_fg.points = PackedVector2Array([start_pos, end_pos])
 	add_child(rail_fg)
+
+
+func _build_orbit_track(center: Vector2, radius: float) -> void:
+	var ring_pts := PackedVector2Array()
+	var segs: int = 40
+	for i in range(segs + 1):
+		var a: float = (TAU * float(i)) / float(segs)
+		ring_pts.append(center + Vector2(cos(a) * radius, sin(a) * radius))
+
+	var track_bg := Line2D.new()
+	track_bg.z_index = -6
+	track_bg.width = 7.0
+	track_bg.default_color = Color("2b1220")
+	track_bg.points = ring_pts
+	add_child(track_bg)
+
+	var track_fg := Line2D.new()
+	track_fg.z_index = -5
+	track_fg.width = 2.5
+	track_fg.default_color = Color(0.96, 0.45, 0.56, 0.58)
+	track_fg.points = ring_pts
+	add_child(track_fg)
+
+	# Structural cross spokes connecting hub axle to gear ring
+	for spoke_idx in range(4):
+		var ang: float = float(spoke_idx) * (PI * 0.5)
+		var spoke_dir := Vector2(cos(ang), sin(ang))
+		var spoke := Line2D.new()
+		spoke.z_index = -6
+		spoke.width = 3.0
+		spoke.default_color = Color(0.58, 0.44, 0.48, 0.35)
+		spoke.points = PackedVector2Array([center, center + spoke_dir * radius])
+		add_child(spoke)
+
+	# Center hub axle housing + brass bolt
+	var hub_outer := Polygon2D.new()
+	hub_outer.z_index = -6
+	hub_outer.color = Color("334155")
+	hub_outer.polygon = _make_circle_polygon(center, 15.0, 16)
+	add_child(hub_outer)
+
+	var hub_inner := Polygon2D.new()
+	hub_inner.z_index = -5
+	hub_inner.color = Color("eab308")
+	hub_inner.polygon = _make_circle_polygon(center, 7.0, 12)
+	add_child(hub_inner)
+
+
+func _make_circle_polygon(center: Vector2, radius: float, segs: int) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	pts.resize(segs)
+	for i in range(segs):
+		var a: float = (TAU * float(i)) / float(segs)
+		pts[i] = center + Vector2(cos(a) * radius, sin(a) * radius)
+	return pts
 
 
 func _build_altitude_markers() -> void:
