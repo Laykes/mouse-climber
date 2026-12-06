@@ -1,0 +1,37 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/climber.gd" id="1_climber_script"]
+
+[sub_resource type="CapsuleShape2D" id="CapsuleShape2D_climber"]
+radius = 18.0
+height = 72.0
+
+[node name="Climber" type="CharacterBody2D"]
+collision_layer = 1
+collision_mask = 1
+script = ExtResource("1_climber_script")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CapsuleShape2D_climber")
+
+[node name="LeftArmLine" type="Line2D" parent="."]
+width = 9.0
+default_color = Color(0.176, 0.831, 0.749, 1)
+joint_mode = 2
+begin_cap_mode = 2
+end_cap_mode = 2
+antialiased = true
+
+[node name="RightArmLine" type="Line2D" parent="."]
+width = 9.0
+default_color = Color(0.984, 0.573, 0.235, 1)
+joint_mode = 2
+begin_cap_mode = 2
+end_cap_mode = 2
+antialiased = true
+
+[node name="CustomVisuals" type="Node2D" parent="."]
+
+[node name="BodySprite" type="Sprite2D" parent="CustomVisuals"]
+
+[node name="SfxPlayer" type="AudioStreamPlayer" parent="."]
