@@ -33,6 +33,15 @@ func configure(world_pos: Vector2, launch_vel: Vector2, size: Vector2 = Vector2(
 		queue_redraw()
 
 
+func reset_pad() -> void:
+	_cooldown = 0.0
+	_bounce_anim = 0.0
+	var sprite := get_node_or_null("CustomSprite") as Sprite2D
+	if sprite != null:
+		sprite.scale = Vector2.ONE
+	queue_redraw()
+
+
 func _physics_process(delta: float) -> void:
 	if _cooldown > 0.0:
 		_cooldown = maxf(0.0, _cooldown - delta)
