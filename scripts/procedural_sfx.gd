@@ -352,6 +352,80 @@ static func create_bird_squawk_sound() -> AudioStreamWAV:
 	)
 
 
+static func create_splash_sound() -> AudioStreamWAV:
+	return _build_wav(0.28, func(t: float, duration: float) -> float:
+		var p: float = t / duration
+		var env: float = minf(t / 0.008, 1.0) * exp(-t * 8.5) * (1.0 - p * 0.35)
+		var plop: float = sin(_sweep_phase(360.0, 115.0, t, 0.10)) * exp(-t * 24.0) * 0.45
+		var bubble_lfo: float = 0.65 + 0.35 * sin(TAU * 28.0 * t)
+		var spray: float = _hash_noise(t * 19000.0 + 1609.0) * 0.58 * bubble_lfo
+		var bloop: float = sin(_sweep_phase(420.0, 760.0, maxf(0.0, t - 0.05), 0.16)) * exp(-maxf(0.0, t - 0.05) * 16.0) * 0.25
+		return _soft_clip((plop + spray + bloop) * env * 0.72)
+	)
+
+
+static func create_swim_stroke_sound() -> AudioStreamWAV:
+	return _build_wav(0.16, func(t: float, duration: float) -> float:
+		var p: float = t / duration
+		var env: float = sin(PI * p) * exp(-t * 6.0)
+		var sweep: float = sin(_sweep_phase(210.0, 105.0, t, duration)) * 0.46
+		var swoosh: float = _hash_noise(t * 11000.0 + 1709.0) * 0.38 * (0.5 + 0.5 * sin(TAU * 18.0 * t))
+		var bloop: float = sin(_sweep_phase(340.0, 540.0, t, duration)) * 0.22 * (1.0 - p)
+		return _soft_clip((sweep + swoosh + bloop) * env * 0.68)
+	)
+
+
+static func create_wing_flap_sound() -> AudioStreamWAV:
+	return _build_wav(0.18, func(t: float, duration: float) -> float:
+		var p: float = t / duration
+		var env: float = minf(t / 0.018, 1.0) * exp(-t * 11.5) * (1.0 - p * 0.4)
+		var air_whoosh: float = _hash_noise(t * 14500.0 + 1811.0) * (0.48 + 0.32 * sin(PI * p))
+		var feather_thump: float = sin(_sweep_phase(195.0, 78.0, t, 0.09)) * exp(-t * 28.0) * 0.52
+		return _soft_clip((air_whoosh + feather_thump) * env * 0.68)
+	)
+
+
+static func create_slingshot_sound() -> AudioStreamWAV:
+	return _build_wav(0.26, func(t: float, duration: float) -> float:
+		var p: float = t / duration
+		var env: float = minf(t / 0.004, 1.0) * exp(-t * 10.5) * (1.0 - p * 0.25)
+		var twang_freq: float = lerpf(185.0, 620.0, pow(p, 0.45)) + sin(TAU * 42.0 * t) * 45.0 * (1.0 - p)
+		var twang: float = sin(TAU * twang_freq * t) * 0.62 + sin(TAU * twang_freq * 2.0 * t) * 0.26
+		var snap_zip: float = _hash_noise(t * 21000.0 + 1907.0) * exp(-t * 32.0) * 0.30
+		return _soft_clip((twang + snap_zip) * env * 0.72)
+	)
+
+
+static func create_sizzle_sound() -> AudioStreamWAV:
+	return _build_wav(0.24, func(t: float, duration: float) -> float:
+		var p: float = t / duration
+		var env: float = minf(t / 0.006, 1.0) * exp(-t * 8.0) * (1.0 - p * 0.3)
+		var hiss: float = _hash_noise(t * 22050.0 + 2011.0) * (0.62 + 0.28 * sin(TAU * 65.0 * t))
+		var crackle: float = sin(TAU * 1680.0 * t + sin(TAU * 312.0 * t) * 2.8) * exp(-fmod(t, 0.045) * 75.0) * 0.28
+		return _soft_clip((hiss + crackle) * env * 0.64)
+	)
+
+
+static func create_laser_zap_sound() -> AudioStreamWAV:
+	return _build_wav(0.22, func(t: float, duration: float) -> float:
+		var p: float = t / duration
+		var env: float = minf(t / 0.003, 1.0) * exp(-t * 14.0) * (1.0 - p * 0.2)
+		var zap_phase: float = _sweep_phase(1650.0, 190.0, pow(p, 0.52) * duration, duration)
+		var mod: float = sin(TAU * 120.0 * t) * 2.2 * (1.0 - p * 0.6)
+		var zap: float = sin(zap_phase + mod) * 0.64 + sin(zap_phase * 2.0) * 0.24
+		var spark: float = _hash_noise(t * 20000.0 + 2113.0) * exp(-t * 36.0) * 0.25
+		return _soft_clip((zap + spark) * env * 0.72)
+	)
+
+
+static func create_phase_tick_sound() -> AudioStreamWAV:
+	return _build_wav(0.08, func(t: float, duration: float) -> float:
+		var env: float = minf(t / 0.002, 1.0) * exp(-t * 48.0) * (1.0 - t / duration)
+		var tone: float = sin(TAU * 880.0 * t) * 0.56 + sin(TAU * 1320.0 * t) * 0.34
+		return _soft_clip(tone * env * 0.65)
+	)
+
+
 static func create_wind_loop() -> AudioStreamWAV:
 	var duration_sec: float = 1.6
 	var sample_count: int = maxi(1, int(round(duration_sec * float(MIX_RATE))))

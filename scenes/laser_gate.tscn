@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/laser_gate.gd" id="1_laser_gate"]
+[ext_resource type="Texture2D" path="res://assets/sprites/hires/laser_emitter.png" id="2_emitter_tex"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_laser"]
+size = Vector2(240, 22)
+
+[node name="LaserGate" type="Area2D"]
+collision_layer = 0
+collision_mask = 1
+monitorable = false
+script = ExtResource("1_laser_gate")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("RectangleShape2D_laser")
+
+[node name="CustomSprite" type="Sprite2D" parent="."]
+visible = false
+scale = Vector2(0.07, 0.07)
+texture = ExtResource("2_emitter_tex")

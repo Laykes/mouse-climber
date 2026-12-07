@@ -16,6 +16,7 @@ enum ParticleShape {
 	DROP,
 	SLIME,
 	FEATHER,
+	BUBBLE,
 }
 
 
@@ -378,6 +379,77 @@ func spawn_feathers(pos: Vector2, count: int = 12) -> void:
 		_add_particle(p)
 
 
+func spawn_water_splash(pos: Vector2, count: int = 14) -> void:
+	var origin: Vector2 = _to_local_pos(pos)
+	var ring := Particle.new()
+	ring.shape = ParticleShape.RING
+	ring.pos = origin + Vector2(0.0, 2.0)
+	ring.lifetime = 0.34
+	ring.size = 10.0
+	ring.end_size = 52.0
+	ring.stroke_width = 3.4
+	ring.aspect_y = 0.34
+	ring.color = Color(0.45, 0.92, 1.0, 0.85)
+	_add_particle(ring)
+
+	var clamped_count: int = clampi(count, 1, 48)
+	for _i in range(clamped_count):
+		var angle: float = randf_range(-PI * 0.92, -PI * 0.08)
+		var speed: float = randf_range(85.0, 260.0)
+		var p := Particle.new()
+		p.shape = ParticleShape.DROP
+		p.pos = origin + Vector2(randf_range(-14.0, 14.0), randf_range(-4.0, 4.0))
+		p.vel = Vector2.from_angle(angle) * speed
+		p.gravity = randf_range(520.0, 740.0)
+		p.drag = 0.9
+		p.lifetime = randf_range(0.36, 0.68)
+		p.size = randf_range(4.5, 8.0)
+		p.end_size = p.size * 0.6
+		p.color = Color("22d3ee").lerp(Color("e0f2fe"), randf_range(0.15, 0.75))
+		p.accent = Color(1.0, 1.0, 1.0, 0.95)
+		_add_particle(p)
+
+
+func spawn_bubbles(pos: Vector2, count: int = 8) -> void:
+	var origin: Vector2 = _to_local_pos(pos)
+	var clamped_count: int = clampi(count, 1, 32)
+	for _i in range(clamped_count):
+		var p := Particle.new()
+		p.shape = ParticleShape.BUBBLE
+		p.pos = origin + Vector2(randf_range(-12.0, 12.0), randf_range(-10.0, 10.0))
+		p.vel = Vector2(randf_range(-28.0, 28.0), randf_range(-140.0, -68.0))
+		p.gravity = -45.0
+		p.drag = 1.6
+		p.lifetime = randf_range(0.48, 0.95)
+		p.size = randf_range(3.5, 7.5)
+		p.end_size = p.size * 1.15
+		p.flutter_amp = randf_range(22.0, 46.0)
+		p.flutter_freq = randf_range(5.5, 9.5)
+		p.phase = randf_range(0.0, TAU)
+		p.color = Color(0.55, 0.95, 1.0, 0.75)
+		p.accent = Color(1.0, 1.0, 1.0, 0.92)
+		_add_particle(p)
+
+
+func spawn_smoke_puffs(pos: Vector2, count: int = 8) -> void:
+	var origin: Vector2 = _to_local_pos(pos)
+	var clamped_count: int = clampi(count, 1, 32)
+	for i in range(clamped_count):
+		var p := Particle.new()
+		p.shape = ParticleShape.PUFF
+		p.pos = origin + Vector2(randf_range(-8.0, 8.0), randf_range(-6.0, 6.0))
+		p.vel = Vector2(randf_range(-42.0, 42.0), randf_range(-115.0, -45.0))
+		p.gravity = -35.0
+		p.drag = randf_range(2.2, 3.6)
+		p.lifetime = randf_range(0.36, 0.65)
+		p.size = randf_range(5.0, 10.0)
+		p.end_size = p.size * 1.85
+		var warm: Color = Color("fb923c") if (i % 3 == 0) else Color("78716c")
+		p.color = warm.lerp(Color("d6d3d1"), randf_range(0.15, 0.55))
+		p.color.a = randf_range(0.52, 0.80)
+		_add_particle(p)
+
+
 func spawn_floating_callout(
 	pos: Vector2,
 	text: String,
@@ -532,6 +604,14 @@ func _draw_particle(p: Particle) -> void:
 			quill.a *= fade * 0.8
 			draw_line(Vector2(-cur_size * 0.95, 0.0), Vector2(cur_size * 0.95, 0.0), quill, 1.1, true)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+		ParticleShape.BUBBLE:
+			var fill_col: Color = Color(col.r, col.g, col.b, col.a * 0.24)
+			draw_circle(p.pos, cur_size, fill_col)
+			draw_arc(p.pos, cur_size, 0.0, TAU, 16, col, 1.5, true)
+			var glint_col: Color = p.accent
+			glint_col.a *= fade
+			draw_circle(p.pos + Vector2(-cur_size * 0.34, -cur_size * 0.34), maxf(1.0, cur_size * 0.22), glint_col)
 
 
 func _draw_callout(c: FloatingCallout, font: Font) -> void:

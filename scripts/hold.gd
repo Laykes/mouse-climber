@@ -2,17 +2,48 @@ class_name ClimbHold
 extends Area2D
 
 ## A single climbing hold on the rock wall.
-## Supports NORMAL, CRUMBLE (breaks after brief grab), ICE (slippery), MOVING rails,
-## STICKY (honey release delay), and ORBIT (rotating gear wheel) holds.
+## Supports NORMAL, CRUMBLE, ICE, MOVING, STICKY, ORBIT, HOT, SLINGSHOT, PHASE,
+## LEFT_ONLY, RIGHT_ONLY, and COUNTERWEIGHT holds.
 ## Uses deterministic faceted polygon drawing unless CustomSprite has a Texture2D assigned.
 
 signal hold_shattered(hold: ClimbHold)
 
 enum HoldSize { JUG, EDGE, CRIMP }
-enum HoldType { NORMAL, CRUMBLE, ICE, MOVING, STICKY, ORBIT }
+enum HoldType {
+	NORMAL,
+	CRUMBLE,
+	ICE,
+	MOVING,
+	STICKY,
+	ORBIT,
+	HOT,
+	SLINGSHOT,
+	PHASE,
+	LEFT_ONLY,
+	RIGHT_ONLY,
+	COUNTERWEIGHT,
+}
 
 const LEFT_HAND_COLOR := Color("2dd4bf")
 const RIGHT_HAND_COLOR := Color("fb923c")
+
+const HOLD_TEX_PATHS: Dictionary = {
+	HoldType.NORMAL: "res://assets/sprites/hires/hold_normal.png",
+	HoldType.CRUMBLE: "res://assets/sprites/hires/hold_crumble.png",
+	HoldType.ICE: "res://assets/sprites/hires/hold_ice.png",
+	HoldType.MOVING: "res://assets/sprites/hires/hold_moving.png",
+	HoldType.STICKY: "res://assets/sprites/hires/hold_sticky.png",
+	HoldType.ORBIT: "res://assets/sprites/hires/hold_orbit.png",
+	HoldType.HOT: "res://assets/sprites/hires/hold_hot.png",
+	HoldType.SLINGSHOT: "res://assets/sprites/hires/hold_slingshot.png",
+	HoldType.PHASE: "res://assets/sprites/hires/hold_phase.png",
+	HoldType.LEFT_ONLY: "res://assets/sprites/hires/hold_left_only.png",
+	HoldType.RIGHT_ONLY: "res://assets/sprites/hires/hold_right_only.png",
+	HoldType.COUNTERWEIGHT: "res://assets/sprites/hires/hold_counterweight.png",
+}
+
+static var _type_tex_cache: Dictionary = {}
+var _uses_auto_type_sprite: bool = false
 
 @export var hold_size: HoldSize = HoldSize.JUG
 @export var hold_type: HoldType = HoldType.NORMAL
@@ -32,9 +63,25 @@ const RIGHT_HAND_COLOR := Color("fb923c")
 @export var orbit_radius: float = 85.0
 @export var orbit_speed: float = 1.5
 @export var orbit_phase: float = 0.0
+@export var hot_burn_duration: float = 0.78
+@export var hot_cooldown_sec: float = 0.48
+@export var slingshot_max_stretch: float = 135.0
+@export var slingshot_power: float = 7.4
+@export var slingshot_max_speed: float = 980.0
+@export var slingshot_two_hand_bonus: float = 1.22
+@export var phase_group: int = 0
+@export var phase_period: float = 3.4
+@export var phase_duty: float = 0.56
+@export var phase_offset: float = 0.0
+@export var pair_id: String = ""
+@export var cw_travel: float = 115.0
+@export var cw_sink_speed: float = 95.0
+@export var cw_return_speed: float = 32.0
 
 var current_velocity: Vector2 = Vector2.ZERO
 var frame_displacement: Vector2 = Vector2.ZERO
+var cw_partner: ClimbHold = null
+var cw_offset_y: float = 0.0
 
 var _hovered_by: Array[StringName] = []
 var _grabbed_by: Array[StringName] = []
@@ -52,6 +99,8 @@ var _crumble_broken: bool = false
 var _crumble_elapsed: float = 0.0
 var _respawn_remaining: float = 0.0
 var _shake_offset: Vector2 = Vector2.ZERO
+var _phase_active: bool = true
+var _phase_cycle: float = 0.0
 
 
 func _ready() -> void:
@@ -70,6 +119,8 @@ func _ready() -> void:
 		position = _origin_pos + move_offset * t0
 	elif hold_type == HoldType.ORBIT and orbit_radius > 0.0:
 		position = _origin_pos + Vector2(cos(orbit_phase), sin(orbit_phase)) * orbit_radius
+	_evaluate_phase_state()
+	_sync_custom_sprite()
 	queue_redraw()
 
 
@@ -78,16 +129,31 @@ func _process(delta: float) -> void:
 	if not _hovered_by.is_empty() or not _grabbed_by.is_empty():
 		_pulse_time += delta * 5.0
 		needs_redraw = true
-	if hold_type == HoldType.STICKY or hold_type == HoldType.ORBIT:
+	if (
+		hold_type == HoldType.STICKY
+		or hold_type == HoldType.ORBIT
+		or hold_type == HoldType.HOT
+		or hold_type == HoldType.SLINGSHOT
+		or hold_type == HoldType.PHASE
+		or hold_type == HoldType.COUNTERWEIGHT
+	):
 		_anim_time += delta
 		needs_redraw = true
 	if needs_redraw:
+		_sync_custom_sprite()
 		queue_redraw()
 
 
 func _physics_process(delta: float) -> void:
-	frame_displacement = Vector2.ZERO
-	current_velocity = Vector2.ZERO
+	var is_cw_slave: bool = (
+		hold_type == HoldType.COUNTERWEIGHT
+		and cw_partner != null
+		and is_instance_valid(cw_partner)
+		and get_instance_id() > cw_partner.get_instance_id()
+	)
+	if not is_cw_slave:
+		frame_displacement = Vector2.ZERO
+		current_velocity = Vector2.ZERO
 
 	if hold_type == HoldType.MOVING and move_offset != Vector2.ZERO:
 		var prev_pos: Vector2 = position
@@ -103,6 +169,31 @@ func _physics_process(delta: float) -> void:
 		position = _origin_pos + Vector2(cos(ang), sin(ang)) * orbit_radius
 		frame_displacement = position - prev_pos
 		current_velocity = frame_displacement / maxf(delta, 0.0001)
+	elif hold_type == HoldType.PHASE:
+		_move_time += delta
+		_evaluate_phase_state()
+		_sync_custom_sprite()
+		queue_redraw()
+	elif hold_type == HoldType.COUNTERWEIGHT and not is_cw_slave:
+		var prev_cw: Vector2 = position
+		var self_grabbed: bool = is_grabbed()
+		var has_partner: bool = cw_partner != null and is_instance_valid(cw_partner)
+		var partner_grabbed: bool = has_partner and cw_partner.is_grabbed()
+		if self_grabbed and not partner_grabbed:
+			cw_offset_y = minf(cw_travel, cw_offset_y + cw_sink_speed * delta)
+		elif partner_grabbed and not self_grabbed:
+			cw_offset_y = maxf(-cw_travel, cw_offset_y - cw_sink_speed * delta)
+		else:
+			cw_offset_y = move_toward(cw_offset_y, 0.0, cw_return_speed * delta)
+		position = _origin_pos + Vector2(0.0, cw_offset_y)
+		frame_displacement = position - prev_cw
+		current_velocity = frame_displacement / maxf(delta, 0.0001)
+		if has_partner:
+			var p_prev: Vector2 = cw_partner.position
+			cw_partner.cw_offset_y = -cw_offset_y
+			cw_partner.position = cw_partner._origin_pos + Vector2(0.0, cw_partner.cw_offset_y)
+			cw_partner.frame_displacement = cw_partner.position - p_prev
+			cw_partner.current_velocity = cw_partner.frame_displacement / maxf(delta, 0.0001)
 
 	if hold_type == HoldType.CRUMBLE:
 		if _crumble_broken:
@@ -165,6 +256,34 @@ func configure(
 		orbit_speed = float(extra["orbit_speed"])
 	if extra.has("orbit_phase"):
 		orbit_phase = float(extra["orbit_phase"])
+	if extra.has("hot_burn_duration"):
+		hot_burn_duration = float(extra["hot_burn_duration"])
+	if extra.has("hot_cooldown_sec"):
+		hot_cooldown_sec = float(extra["hot_cooldown_sec"])
+	if extra.has("slingshot_max_stretch"):
+		slingshot_max_stretch = float(extra["slingshot_max_stretch"])
+	if extra.has("slingshot_power"):
+		slingshot_power = float(extra["slingshot_power"])
+	if extra.has("slingshot_max_speed"):
+		slingshot_max_speed = float(extra["slingshot_max_speed"])
+	if extra.has("slingshot_two_hand_bonus"):
+		slingshot_two_hand_bonus = float(extra["slingshot_two_hand_bonus"])
+	if extra.has("phase_group"):
+		phase_group = int(extra["phase_group"])
+	if extra.has("phase_period"):
+		phase_period = float(extra["phase_period"])
+	if extra.has("phase_duty"):
+		phase_duty = float(extra["phase_duty"])
+	if extra.has("phase_offset"):
+		phase_offset = float(extra["phase_offset"])
+	if extra.has("pair_id"):
+		pair_id = str(extra["pair_id"])
+	if extra.has("cw_travel"):
+		cw_travel = float(extra["cw_travel"])
+	if extra.has("cw_sink_speed"):
+		cw_sink_speed = float(extra["cw_sink_speed"])
+	if extra.has("cw_return_speed"):
+		cw_return_speed = float(extra["cw_return_speed"])
 
 	_apply_size_and_type_defaults()
 	if hold_type == HoldType.MOVING and move_offset != Vector2.ZERO:
@@ -172,6 +291,7 @@ func configure(
 		position = _origin_pos + move_offset * t0
 	elif hold_type == HoldType.ORBIT and orbit_radius > 0.0:
 		position = _origin_pos + Vector2(cos(orbit_phase), sin(orbit_phase)) * orbit_radius
+	_evaluate_phase_state()
 
 	if is_inside_tree():
 		_sync_collision_shape()
@@ -184,8 +304,39 @@ func get_orbit_center() -> Vector2:
 	return _origin_pos if _has_origin else position
 
 
+func get_origin_pos() -> Vector2:
+	return _origin_pos if _has_origin else position
+
+
+func get_phase_active() -> bool:
+	return _phase_active
+
+
+func apply_cw_pull(downward_px: float) -> void:
+	if hold_type != HoldType.COUNTERWEIGHT:
+		return
+	if cw_partner != null and is_instance_valid(cw_partner) and get_instance_id() > cw_partner.get_instance_id():
+		cw_partner.cw_offset_y = clampf(cw_partner.cw_offset_y - downward_px, -cw_partner.cw_travel, cw_partner.cw_travel)
+	else:
+		cw_offset_y = clampf(cw_offset_y + downward_px, -cw_travel, cw_travel)
+
+
 func can_be_grabbed() -> bool:
-	return hold_type != HoldType.CRUMBLE or not _crumble_broken
+	if hold_type == HoldType.CRUMBLE and _crumble_broken:
+		return false
+	if hold_type == HoldType.PHASE and not _phase_active:
+		return false
+	return true
+
+
+func can_be_grabbed_by(hand: StringName) -> bool:
+	if not can_be_grabbed():
+		return false
+	if hold_type == HoldType.LEFT_ONLY:
+		return hand == &"left"
+	if hold_type == HoldType.RIGHT_ONLY:
+		return hand == &"right"
+	return true
 
 
 func reset_hold() -> void:
@@ -196,8 +347,10 @@ func reset_hold() -> void:
 	_shake_offset = Vector2.ZERO
 	_move_time = 0.0
 	_anim_time = 0.0
+	cw_offset_y = 0.0
 	frame_displacement = Vector2.ZERO
 	current_velocity = Vector2.ZERO
+	_evaluate_phase_state()
 	if _has_origin:
 		if hold_type == HoldType.MOVING and move_offset != Vector2.ZERO:
 			var t0: float = 0.5 - 0.5 * cos(move_phase)
@@ -282,8 +435,33 @@ func _apply_size_and_type_defaults() -> void:
 			base_color = Color("f59e0b")
 		HoldType.ORBIT:
 			base_color = Color("f43f5e")
+		HoldType.HOT:
+			base_color = Color("ea580c")
+		HoldType.SLINGSHOT:
+			base_color = Color("ec4899")
+		HoldType.PHASE:
+			base_color = Color("06b6d4") if phase_group == 0 else Color("f59e0b")
+		HoldType.LEFT_ONLY:
+			base_color = Color("14b8a6")
+		HoldType.RIGHT_ONLY:
+			base_color = Color("f97316")
+		HoldType.COUNTERWEIGHT:
+			base_color = Color("eab308")
 		HoldType.NORMAL:
 			pass
+
+
+func _evaluate_phase_state() -> void:
+	if hold_type != HoldType.PHASE:
+		_phase_active = true
+		return
+	var period: float = maxf(0.4, phase_period)
+	var offset: float = phase_offset if phase_offset != 0.0 else (0.0 if phase_group == 0 else 0.5)
+	_phase_cycle = fposmod(_move_time / period + offset, 1.0)
+	var new_active: bool = _phase_cycle < clampf(phase_duty, 0.15, 0.90)
+	if _phase_active and not new_active:
+		clear_states()
+	_phase_active = new_active
 
 
 func _sync_collision_shape() -> void:
@@ -299,8 +477,56 @@ func _sync_custom_sprite() -> void:
 	var sprite := get_node_or_null("CustomSprite") as Sprite2D
 	if sprite == null:
 		return
+	if sprite.texture == null or _uses_auto_type_sprite:
+		var auto_tex: Texture2D = _get_hold_type_texture(hold_type)
+		if auto_tex != null:
+			sprite.texture = auto_tex
+			_uses_auto_type_sprite = true
+	if sprite.texture != null:
+		var tsz: Vector2 = sprite.texture.get_size()
+		var max_dim: float = maxf(1.0, maxf(tsz.x, tsz.y))
+		var target_diameter: float = hold_radius * 2.28
+		var sc: float = target_diameter / max_dim
+		sprite.scale = Vector2(sc, sc)
 	sprite.visible = can_be_grabbed()
 	sprite.position = _shake_offset
+	if hold_type == HoldType.ORBIT:
+		sprite.rotation = _move_time * orbit_speed + orbit_phase
+	else:
+		sprite.rotation = 0.0
+	var mod_col := Color.WHITE
+	if not _grabbed_by.is_empty():
+		mod_col = Color(1.16, 1.16, 1.16, 1.0)
+	elif not _hovered_by.is_empty():
+		mod_col = Color(1.10, 1.10, 1.10, 1.0)
+	if hold_type == HoldType.PHASE and _phase_active:
+		var duty_p: float = clampf(phase_duty, 0.15, 0.90)
+		var time_left: float = maxf(0.0, (duty_p - _phase_cycle) * maxf(0.4, phase_period))
+		var flash: float = 1.0 if time_left > 0.45 else (0.35 + 0.65 * absf(sin(_anim_time * 24.0)))
+		mod_col.a = flash
+	sprite.modulate = mod_col
+
+
+static func _get_hold_type_texture(htype: HoldType) -> Texture2D:
+	if _type_tex_cache.has(htype):
+		return _type_tex_cache[htype] as Texture2D
+	if not HOLD_TEX_PATHS.has(htype):
+		return null
+	var res_path: String = str(HOLD_TEX_PATHS[htype])
+	var tex: Texture2D = null
+	if ResourceLoader.exists(res_path):
+		var loaded: Resource = load(res_path)
+		if loaded is Texture2D:
+			tex = loaded as Texture2D
+	if tex == null:
+		var abs_path: String = ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_path):
+			var img := Image.new()
+			if img.load(abs_path) == OK:
+				tex = ImageTexture.create_from_image(img)
+	if tex != null:
+		_type_tex_cache[htype] = tex
+	return tex
 
 
 func _build_rock_geometry() -> void:
@@ -338,6 +564,16 @@ func _draw() -> void:
 		draw_polyline(ghost_border, Color(0.85, 0.42, 0.36, 0.25), 2.0, true)
 		var respawn_pct: float = 1.0 - clampf(_respawn_remaining / maxf(0.1, crumble_respawn_duration), 0.0, 1.0)
 		draw_arc(Vector2.ZERO, hold_radius + 4.0, -PI * 0.5, -PI * 0.5 + TAU * respawn_pct, 24, Color(0.95, 0.65, 0.55, 0.55), 2.5, true)
+		return
+
+	# Inactive PHASE ghost silhouette + recharge arc
+	if hold_type == HoldType.PHASE and not _phase_active:
+		var p_ghost := PackedVector2Array(_poly_points)
+		p_ghost.append(_poly_points[0])
+		draw_polyline(p_ghost, Color(base_color.r, base_color.g, base_color.b, 0.28), 2.0, true)
+		var duty_c: float = clampf(phase_duty, 0.15, 0.90)
+		var fill_pct: float = clampf((_phase_cycle - duty_c) / maxf(0.05, 1.0 - duty_c), 0.0, 1.0)
+		draw_arc(Vector2.ZERO, hold_radius + 4.0, -PI * 0.5, -PI * 0.5 + TAU * fill_pct, 24, Color(base_color, 0.62), 2.6, true)
 		return
 
 	var off: Vector2 = _shake_offset
@@ -415,6 +651,42 @@ func _draw() -> void:
 				draw_circle(off, hold_radius * 0.38, Color("334155"))
 				draw_circle(off, hold_radius * 0.23, Color("eab308"))
 				draw_circle(off + Vector2(-1.5, -1.5), hold_radius * 0.09, Color("fef08a"))
+			HoldType.HOT:
+				var ember: float = 0.60 + 0.40 * sin(_anim_time * 9.0)
+				draw_circle(off, hold_radius * 0.72, Color(0.98, 0.36, 0.08, 0.28 * ember))
+				draw_line(off + Vector2(-hold_radius * 0.45, -hold_radius * 0.15), off + Vector2(hold_radius * 0.12, hold_radius * 0.25), Color(1.0, 0.85, 0.35, 0.85 * ember), 2.4, true)
+				draw_line(off + Vector2(hold_radius * 0.35, -hold_radius * 0.30), off + Vector2(-hold_radius * 0.15, hold_radius * 0.38), Color(1.0, 0.72, 0.24, 0.82 * ember), 2.0, true)
+			HoldType.SLINGSHOT:
+				var pulse_s: float = 0.78 + 0.22 * sin(_anim_time * 5.2)
+				draw_arc(off, hold_radius * 0.72, 0.0, TAU, 20, Color(1.0, 0.72, 0.90, 0.85 * pulse_s), 2.6, true)
+				draw_polyline(PackedVector2Array([
+					off + Vector2(-6.0, 3.0),
+					off + Vector2(0.0, -4.0),
+					off + Vector2(6.0, 3.0),
+				]), Color("fef08a"), 2.4, true)
+				draw_polyline(PackedVector2Array([
+					off + Vector2(-5.0, -3.0),
+					off + Vector2(0.0, -10.0),
+					off + Vector2(5.0, -3.0),
+				]), Color("fef08a"), 2.2, true)
+			HoldType.PHASE:
+				var duty_p: float = clampf(phase_duty, 0.15, 0.90)
+				var time_left: float = maxf(0.0, (duty_p - _phase_cycle) * maxf(0.4, phase_period))
+				var flash: float = 1.0 if time_left > 0.45 else (0.35 + 0.65 * absf(sin(_anim_time * 24.0)))
+				draw_circle(off, hold_radius * 0.42, Color(1.0, 1.0, 1.0, 0.42 * flash))
+				var rem_pct: float = clampf(1.0 - (_phase_cycle / duty_p), 0.0, 1.0)
+				draw_arc(off, hold_radius + 5.0, -PI * 0.5, -PI * 0.5 + TAU * rem_pct, 24, Color(base_color.lightened(0.35), 0.88 * flash), 2.8, true)
+			HoldType.LEFT_ONLY, HoldType.RIGHT_ONLY:
+				var font: Font = ThemeDB.fallback_font
+				var glyph: String = "L" if hold_type == HoldType.LEFT_ONLY else "R"
+				var badge_col: Color = Color("99f6e4") if hold_type == HoldType.LEFT_ONLY else Color("fed7aa")
+				draw_circle(off, hold_radius * 0.54, Color(0.07, 0.11, 0.16, 0.72))
+				if font != null:
+					draw_string(font, off + Vector2(-4.5, 5.0), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, badge_col)
+			HoldType.COUNTERWEIGHT:
+				draw_arc(off, hold_radius * 0.66, 0.0, TAU, 20, Color("fef08a"), 2.4, true)
+				draw_rect(Rect2(off + Vector2(-5.5, -4.0), Vector2(11.0, 9.0)), Color("78350f"), true)
+				draw_rect(Rect2(off + Vector2(-5.5, -4.0), Vector2(11.0, 9.0)), Color("fde047"), false, 1.5)
 
 		var border_pts := PackedVector2Array(draw_pts)
 		border_pts.append(draw_pts[0])
@@ -429,6 +701,18 @@ func _draw() -> void:
 			outline_color = Color(1.0, 0.88, 0.45, 0.92)
 		elif hold_type == HoldType.ORBIT:
 			outline_color = Color(0.95, 0.80, 0.84, 0.92)
+		elif hold_type == HoldType.HOT:
+			outline_color = Color(1.0, 0.62, 0.25, 0.95)
+		elif hold_type == HoldType.SLINGSHOT:
+			outline_color = Color(0.99, 0.74, 0.92, 0.95)
+		elif hold_type == HoldType.PHASE:
+			outline_color = base_color.lightened(0.4)
+		elif hold_type == HoldType.LEFT_ONLY:
+			outline_color = LEFT_HAND_COLOR
+		elif hold_type == HoldType.RIGHT_ONLY:
+			outline_color = RIGHT_HAND_COLOR
+		elif hold_type == HoldType.COUNTERWEIGHT:
+			outline_color = Color("fef08a")
 		if not _grabbed_by.is_empty():
 			outline_color = _pick_hand_color(_grabbed_by[0])
 			outline_width = 3.5

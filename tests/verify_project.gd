@@ -27,7 +27,7 @@ func _assert_true(cond: bool, label: String) -> void:
 
 
 func _hold_endpoints(hold: ClimbHold) -> Array[Vector2]:
-	var origin: Vector2 = hold._origin_pos if hold._has_origin else hold.global_position
+	var origin: Vector2 = hold.get_origin_pos()
 	var pts: Array[Vector2] = [origin]
 	if hold.hold_type == ClimbHold.HoldType.MOVING and hold.move_offset != Vector2.ZERO:
 		pts.append(origin + hold.move_offset)
@@ -37,7 +37,50 @@ func _hold_endpoints(hold: ClimbHold) -> Array[Vector2]:
 		for k in range(8):
 			var ang: float = (TAU * float(k)) / 8.0
 			pts.append(center + Vector2(cos(ang), sin(ang)) * hold.orbit_radius)
+	elif hold.hold_type == ClimbHold.HoldType.COUNTERWEIGHT:
+		pts.append(origin + Vector2(0.0, -hold.cw_travel))
+		pts.append(origin + Vector2(0.0, hold.cw_travel))
 	return pts
+
+
+func _rope_endpoints(rope: SwingRope) -> Array[Vector2]:
+	var pts: Array[Vector2] = []
+	for k in range(7):
+		var frac: float = float(k) / 6.0
+		var ang: float = lerpf(-rope.max_angle, rope.max_angle, frac)
+		pts.append(rope.global_position + Vector2(sin(ang), cos(ang)) * rope.rope_length)
+	return pts
+
+
+func _water_endpoints(wz: WaterZone) -> Array[Vector2]:
+	var c: Vector2 = wz.global_position
+	var h: Vector2 = wz.area_size * 0.5
+	return [
+		c,
+		Vector2(c.x, c.y - h.y),
+		Vector2(c.x - h.x * 0.65, c.y - h.y),
+		Vector2(c.x + h.x * 0.65, c.y - h.y),
+		Vector2(c.x, c.y + h.y * 0.8),
+		Vector2(c.x - h.x * 0.6, c.y),
+		Vector2(c.x + h.x * 0.6, c.y),
+	]
+
+
+func _thermal_endpoints(tz: ThermalZone) -> Array[Vector2]:
+	var c: Vector2 = tz.global_position
+	var h: Vector2 = tz.area_size * 0.5
+	return [
+		c,
+		Vector2(c.x, c.y - h.y * 0.85),
+		Vector2(c.x, c.y + h.y * 0.85),
+	]
+
+
+func _has_wings_at(pickups: Array[WingPickup], pos: Vector2) -> bool:
+	for wp in pickups:
+		if pos.y >= wp.valid_y_min - 20.0 and pos.y <= wp.valid_y_max + 20.0:
+			return true
+	return false
 
 
 func _min_endpoint_dist(a_pts: Array[Vector2], b_pts: Array[Vector2]) -> float:
@@ -187,17 +230,23 @@ func _run_all_tests() -> void:
 		return
 	_assert_true(main_inst.state == main_inst.GameState.CALIBRATION, "Game starts in CALIBRATION overlay state")
 
-	# 3. Verify 10 Skill-Check Ebenen, all 6 hold types, hazards, and BiomeRenderer
+	# 3. Verify 18 Skill-Check Ebenen, all 12 hold types, hazards, zones, and BiomeRenderer
 	var holds: Array[ClimbHold] = world.get_holds()
 	var pads: Array[SpringPad] = world.get_spring_pads()
 	var winds: Array[WindZone] = world.get_wind_zones()
 	var bumpers: Array[BumperPad] = world.get_bumper_pads()
 	var birds: Array[HazardBird] = world.get_birds()
 	var bells: Array[ClimbBell] = world.get_bells()
+	var water_zones: Array[WaterZone] = world.get_water_zones()
+	var wing_pickups: Array[WingPickup] = world.get_wing_pickups()
+	var thermal_zones: Array[ThermalZone] = world.get_thermal_zones()
+	var gravity_zones: Array[GravityZone] = world.get_gravity_zones()
+	var swing_ropes: Array[SwingRope] = world.get_swing_ropes()
+	var laser_gates: Array[LaserGate] = world.get_laser_gates()
 	var biome_renderer: BiomeRenderer = world.get_biome_renderer()
 
-	_assert_true(world.get_section_count() == 10, "Tower contains all 10 Skill-Check Ebenen")
-	_assert_true(world.get_summit_height_meters() >= 210.0, "Tower height is >= 210 m (%.1f m)" % world.get_summit_height_meters())
+	_assert_true(world.get_section_count() == 18, "Tower contains all 18 Skill-Check Ebenen")
+	_assert_true(world.get_summit_height_meters() >= 450.0, "Mega-Tower height is >= 450 m (%.1f m)" % world.get_summit_height_meters())
 
 	var seen_types := {}
 	var crumble_hold: ClimbHold = null
@@ -205,6 +254,12 @@ func _run_all_tests() -> void:
 	var moving_hold: ClimbHold = null
 	var sticky_hold: ClimbHold = null
 	var orbit_hold: ClimbHold = null
+	var hot_hold: ClimbHold = null
+	var slingshot_hold: ClimbHold = null
+	var phase_hold: ClimbHold = null
+	var left_only_hold: ClimbHold = null
+	var right_only_hold: ClimbHold = null
+	var cw_hold: ClimbHold = null
 	for h in holds:
 		seen_types[h.hold_type] = true
 		if h.hold_type == ClimbHold.HoldType.CRUMBLE and crumble_hold == null:
@@ -217,6 +272,18 @@ func _run_all_tests() -> void:
 			sticky_hold = h
 		elif h.hold_type == ClimbHold.HoldType.ORBIT and orbit_hold == null:
 			orbit_hold = h
+		elif h.hold_type == ClimbHold.HoldType.HOT and hot_hold == null:
+			hot_hold = h
+		elif h.hold_type == ClimbHold.HoldType.SLINGSHOT and slingshot_hold == null:
+			slingshot_hold = h
+		elif h.hold_type == ClimbHold.HoldType.PHASE and phase_hold == null and h.phase_group == 0:
+			phase_hold = h
+		elif h.hold_type == ClimbHold.HoldType.LEFT_ONLY and left_only_hold == null:
+			left_only_hold = h
+		elif h.hold_type == ClimbHold.HoldType.RIGHT_ONLY and right_only_hold == null:
+			right_only_hold = h
+		elif h.hold_type == ClimbHold.HoldType.COUNTERWEIGHT and cw_hold == null and h.cw_partner != null:
+			cw_hold = h
 
 	_assert_true(
 		seen_types.has(ClimbHold.HoldType.NORMAL)
@@ -224,25 +291,45 @@ func _run_all_tests() -> void:
 		and seen_types.has(ClimbHold.HoldType.ICE)
 		and seen_types.has(ClimbHold.HoldType.MOVING)
 		and seen_types.has(ClimbHold.HoldType.STICKY)
-		and seen_types.has(ClimbHold.HoldType.ORBIT),
-		"All 6 hold mechanics (NORMAL, CRUMBLE, ICE, MOVING, STICKY, ORBIT) exist in world"
+		and seen_types.has(ClimbHold.HoldType.ORBIT)
+		and seen_types.has(ClimbHold.HoldType.HOT)
+		and seen_types.has(ClimbHold.HoldType.SLINGSHOT)
+		and seen_types.has(ClimbHold.HoldType.PHASE)
+		and seen_types.has(ClimbHold.HoldType.LEFT_ONLY)
+		and seen_types.has(ClimbHold.HoldType.RIGHT_ONLY)
+		and seen_types.has(ClimbHold.HoldType.COUNTERWEIGHT),
+		"All 12 hold mechanics exist in Mega-Tower"
 	)
 	_assert_true(pads.size() >= 2, "Tower includes >= 2 SpringPads (%d)" % pads.size())
 	_assert_true(winds.size() >= 2, "Tower includes >= 2 WindZones (%d)" % winds.size())
 	_assert_true(bumpers.size() >= 2, "Tower includes >= 2 BumperPads (%d)" % bumpers.size())
 	_assert_true(birds.size() >= 1, "Tower includes >= 1 HazardBird (%d)" % birds.size())
 	_assert_true(bells.size() >= 2, "Tower includes >= 2 ClimbBells (%d)" % bells.size())
+	_assert_true(water_zones.size() >= 4, "Tower includes >= 4 WaterZones (%d)" % water_zones.size())
+	_assert_true(wing_pickups.size() >= 3, "Tower includes >= 3 WingPickups (%d)" % wing_pickups.size())
+	_assert_true(thermal_zones.size() >= 4, "Tower includes >= 4 ThermalZones (%d)" % thermal_zones.size())
+	_assert_true(gravity_zones.size() >= 1, "Tower includes >= 1 GravityZone (%d)" % gravity_zones.size())
+	_assert_true(swing_ropes.size() >= 2, "Tower includes >= 2 SwingRopes (%d)" % swing_ropes.size())
+	_assert_true(laser_gates.size() >= 4, "Tower includes >= 4 LaserGates (%d)" % laser_gates.size())
 	_assert_true(biome_renderer != null, "ClimbingWorld initializes BiomeRenderer")
 
-	# 4. Full-tower BFS reachability verification (normal + MOVING + ORBIT + Dyno + SpringPad)
+	# 4. Full 18-stage Mega-Tower BFS reachability verification
 	var normal_reach: float = climber.max_arm_reach - 7.0 # 168 px
 	var dyno_reach: float = 260.0
+	var slingshot_reach: float = 395.0
+	var wing_reach: float = 385.0
+	var low_g_reach: float = 360.0
 	var spring_reach: float = 310.0
 
 	var left_shoulder: Vector2 = climber.get_shoulder_world_position(&"left")
 	var right_shoulder: Vector2 = climber.get_shoulder_world_position(&"right")
 
-	var total_nodes: int = holds.size() + pads.size()
+	var offset_pads: int = holds.size()
+	var offset_ropes: int = offset_pads + pads.size()
+	var offset_waters: int = offset_ropes + swing_ropes.size()
+	var offset_thermals: int = offset_waters + water_zones.size()
+	var total_nodes: int = offset_thermals + thermal_zones.size()
+
 	var visited: Array[bool] = []
 	visited.resize(total_nodes)
 	visited.fill(false)
@@ -257,37 +344,80 @@ func _run_all_tests() -> void:
 	_assert_true(not queue.is_empty(), "At least one starter hold is within standing reach")
 
 	var reached_summit_hold: bool = false
+	var highest_y_reached: float = 0.0
 	var head: int = 0
 	while head < queue.size():
 		var cur: int = queue[head]
 		head += 1
 
-		if cur < holds.size():
+		var cur_pts: Array[Vector2] = []
+		var is_hold: bool = cur < offset_pads
+		var is_pad: bool = cur >= offset_pads and cur < offset_ropes
+		var is_rope: bool = cur >= offset_ropes and cur < offset_waters
+		var is_water: bool = cur >= offset_waters and cur < offset_thermals
+
+		if is_hold:
 			var cur_hold: ClimbHold = holds[cur]
-			var cur_pts: Array[Vector2] = _hold_endpoints(cur_hold)
+			cur_pts = _hold_endpoints(cur_hold)
 			for p in cur_pts:
+				highest_y_reached = minf(highest_y_reached, p.y)
 				if p.y <= world.summit_y + 20.0:
 					reached_summit_hold = true
+
+			var has_sling: bool = cur_hold.hold_type == ClimbHold.HoldType.SLINGSHOT
+			var wings_here: bool = _has_wings_at(wing_pickups, cur_pts[0])
+			var low_g_here: bool = world.get_gravity_zone_at(cur_pts[0]) != null
+			var special_reach: float = wing_reach if wings_here else (low_g_reach if low_g_here else dyno_reach)
 
 			for nxt in holds.size():
 				if visited[nxt]:
 					continue
 				var nxt_pts: Array[Vector2] = _hold_endpoints(holds[nxt])
 				var d: float = _min_endpoint_dist(cur_pts, nxt_pts)
-				if d <= normal_reach or (d <= dyno_reach and nxt_pts[0].y <= cur_pts[0].y + 40.0):
+				var reachable: bool = (
+					d <= normal_reach
+					or (d <= special_reach and nxt_pts[0].y <= cur_pts[0].y + 80.0)
+					or (has_sling and d <= slingshot_reach and absf(nxt_pts[0].x - cur_pts[0].x) <= 190.0 and nxt_pts[0].y < cur_pts[0].y)
+				)
+				if reachable:
 					visited[nxt] = true
 					queue.append(nxt)
 
 			for p_idx in pads.size():
-				var pad_node_idx: int = holds.size() + p_idx
-				if visited[pad_node_idx]:
-					continue
-				var pad_pos: Vector2 = pads[p_idx].global_position
-				if _min_endpoint_dist(cur_pts, [pad_pos]) <= 220.0:
+				var pad_node_idx: int = offset_pads + p_idx
+				if not visited[pad_node_idx] and _min_endpoint_dist(cur_pts, [pads[p_idx].global_position]) <= 220.0:
 					visited[pad_node_idx] = true
 					queue.append(pad_node_idx)
-		else:
-			var pad: SpringPad = pads[cur - holds.size()]
+
+			for r_idx in swing_ropes.size():
+				var r_node: int = offset_ropes + r_idx
+				if not visited[r_node] and _min_endpoint_dist(cur_pts, _rope_endpoints(swing_ropes[r_idx])) <= normal_reach:
+					visited[r_node] = true
+					queue.append(r_node)
+
+			for w_idx in water_zones.size():
+				var w_node: int = offset_waters + w_idx
+				if visited[w_node]:
+					continue
+				var wz: WaterZone = water_zones[w_idx]
+				var w_pts: Array[Vector2] = _water_endpoints(wz)
+				var wd: float = _min_endpoint_dist(cur_pts, w_pts)
+				var inside_w: bool = wz.contains_point(cur_pts[0])
+				var sling_to_w: bool = has_sling and wd <= slingshot_reach and cur_pts[0].y > wz.get_surface_y()
+				var wing_to_w: bool = wings_here and wd <= wing_reach
+				if inside_w or wd <= normal_reach or sling_to_w or wing_to_w:
+					visited[w_node] = true
+					queue.append(w_node)
+
+			for t_idx in thermal_zones.size():
+				var t_node: int = offset_thermals + t_idx
+				if visited[t_node]:
+					continue
+				if wings_here and _min_endpoint_dist(cur_pts, _thermal_endpoints(thermal_zones[t_idx])) <= wing_reach:
+					visited[t_node] = true
+					queue.append(t_node)
+		elif is_pad:
+			var pad: SpringPad = pads[cur - offset_pads]
 			var pad_pts: Array[Vector2] = [pad.global_position]
 			for nxt in holds.size():
 				if visited[nxt]:
@@ -296,8 +426,57 @@ func _run_all_tests() -> void:
 				if _min_endpoint_dist(pad_pts, nxt_pts) <= spring_reach and nxt_pts[0].y < pad.global_position.y:
 					visited[nxt] = true
 					queue.append(nxt)
+		elif is_rope:
+			var rope: SwingRope = swing_ropes[cur - offset_ropes]
+			cur_pts = _rope_endpoints(rope)
+			for nxt in holds.size():
+				if visited[nxt]:
+					continue
+				var nxt_pts: Array[Vector2] = _hold_endpoints(holds[nxt])
+				if _min_endpoint_dist(cur_pts, nxt_pts) <= dyno_reach and nxt_pts[0].y <= rope.global_position.y + rope.rope_length + 40.0:
+					visited[nxt] = true
+					queue.append(nxt)
+		elif is_water:
+			var wz: WaterZone = water_zones[cur - offset_waters]
+			var surf_y: float = wz.get_surface_y()
+			var bot_y: float = wz.global_position.y + wz.area_size.y * 0.5
+			var half_w: float = wz.area_size.x * 0.5
+			var top_pt := Vector2(wz.global_position.x, surf_y)
+			var wings_in_w: bool = _has_wings_at(wing_pickups, top_pt)
+			for nxt in holds.size():
+				if visited[nxt]:
+					continue
+				var nxt_pts: Array[Vector2] = _hold_endpoints(holds[nxt])
+				var np: Vector2 = nxt_pts[0]
+				var breach_ok: bool = absf(np.x - wz.global_position.x) <= half_w + 95.0 and np.y >= surf_y - 225.0 and np.y <= bot_y + 80.0
+				var wing_ok: bool = wings_in_w and top_pt.distance_to(np) <= wing_reach
+				if breach_ok or wing_ok:
+					visited[nxt] = true
+					queue.append(nxt)
+			for t_idx in thermal_zones.size():
+				var t_node: int = offset_thermals + t_idx
+				if not visited[t_node] and wings_in_w and _min_endpoint_dist([top_pt], _thermal_endpoints(thermal_zones[t_idx])) <= wing_reach:
+					visited[t_node] = true
+					queue.append(t_node)
+		else:
+			var tz: ThermalZone = thermal_zones[cur - offset_thermals]
+			cur_pts = _thermal_endpoints(tz)
+			for nxt in holds.size():
+				if visited[nxt]:
+					continue
+				var nxt_pts: Array[Vector2] = _hold_endpoints(holds[nxt])
+				if _min_endpoint_dist(cur_pts, nxt_pts) <= wing_reach:
+					visited[nxt] = true
+					queue.append(nxt)
+			for w_idx in water_zones.size():
+				var w_node: int = offset_waters + w_idx
+				if not visited[w_node] and _min_endpoint_dist(cur_pts, _water_endpoints(water_zones[w_idx])) <= wing_reach:
+					visited[w_node] = true
+					queue.append(w_node)
 
-	_assert_true(reached_summit_hold, "BFS confirms continuous reachable path (normal + MOVING + ORBIT + Dyno + SpringPad) from 0 m to summit")
+	if not reached_summit_hold:
+		printerr("BFS stalled at highest_y=%.1f (%.1f m), summit_y=%.1f" % [highest_y_reached, -highest_y_reached / 60.0, world.summit_y])
+	_assert_true(reached_summit_hold, "BFS confirms continuous reachable path across all 18 stages (0 m to 466 m summit)")
 
 	# 5. Basic pull & gravity physics via BRIDGE packets
 	dmi.set_left_sensitivity(1.0)
@@ -546,19 +725,26 @@ func _run_all_tests() -> void:
 	rec.load_records(TEST_RECORDS_PATH)
 	for _i in range(10):
 		rec.record_fall(-500.0 - float(_i) * 100.0, 8.0 + float(_i), "Test Stage", "manual")
-	rec.record_peak_height(105.0)
+	rec.record_peak_height(410.0)
 	rec.record_stage_split(0, 42.5)
 	rec.record_summit_clear(195.0, true)
 	var selected_ok: bool = rec.set_selected_hat("crown")
 	_assert_true(
-		rec.is_hat_unlocked("clown") and rec.is_hat_unlocked("viking") and rec.is_hat_unlocked("crown") and selected_ok,
-		"RunRecords unlocks clown, viking, and crown hats on milestones"
+		rec.is_hat_unlocked("clown")
+		and rec.is_hat_unlocked("viking")
+		and rec.is_hat_unlocked("crown")
+		and rec.is_hat_unlocked("diver")
+		and rec.is_hat_unlocked("icarus")
+		and rec.is_hat_unlocked("astro")
+		and rec.is_hat_unlocked("apex_halo")
+		and selected_ok,
+		"RunRecords unlocks all original and Act-II hats (diver, icarus, astro, apex_halo) on milestones"
 	)
 
 	var rec2 := RunRecords.new()
 	rec2.load_records(TEST_RECORDS_PATH)
 	_assert_true(
-		is_equal_approx(rec2.best_height_meters, 105.0)
+		is_equal_approx(rec2.best_height_meters, 410.0)
 		and rec2.rip_markers.size() == 8
 		and rec2.selected_hat == "crown"
 		and is_equal_approx(float(rec2.best_stage_splits.get(0, -1.0)), 42.5),
@@ -591,8 +777,245 @@ func _run_all_tests() -> void:
 		and pads[0].get_node_or_null("CustomSprite") is Sprite2D
 		and bumpers[0].get_node_or_null("CustomSprite") is Sprite2D
 		and birds[0].get_node_or_null("CustomSprite") is Sprite2D
-		and bells[0].get_node_or_null("CustomSprite") is Sprite2D,
+		and bells[0].get_node_or_null("CustomSprite") is Sprite2D
+		and wing_pickups[0].get_node_or_null("CustomSprite") is Sprite2D
+		and swing_ropes[0].get_node_or_null("CustomSprite") is Sprite2D
+		and laser_gates[0].get_node_or_null("CustomSprite") is Sprite2D,
 		"CustomSprite / CustomVisuals/BodySprite drop-in hooks preserved across all scenes"
+	)
+
+	# 15b. Act-II Mechanics Verification (HOT, LEFT/RIGHT_ONLY, PHASE, SLINGSHOT, COUNTERWEIGHT, SwingRope, LaserGate, Water, Wings, Low-G)
+	# HOT hold burn + cooldown
+	main_inst._restart_climb()
+	await physics_frame
+	var burn_res := {"count": 0}
+	var burn_cb: Callable = func(_hand: StringName) -> void: burn_res["count"] = int(burn_res["count"]) + 1
+	climber.hand_burned.connect(burn_cb)
+	climber.reset_to(hot_hold.global_position + Vector2(0.0, 46.0))
+	await physics_frame
+	cur_hand_pos = climber.get_hand_world_position(&"left")
+	needed_delta = (hot_hold.global_position - cur_hand_pos) / dmi.BRIDGE_BASE_SCALE
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": needed_delta.x, "dy": needed_delta.y})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": true})
+	await physics_frame
+	await physics_frame
+	_assert_true(climber.is_hand_anchored(&"left"), "Climber anchors initially onto HOT hold")
+	for _hf in range(60):
+		await physics_frame
+	_assert_true(
+		not climber.is_hand_anchored(&"left") and int(burn_res["count"]) == 1,
+		"HOT hold burns and releases hand with hand_burned signal + cooldown"
+	)
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": false})
+	climber.hand_burned.disconnect(burn_cb)
+
+	# LEFT_ONLY & RIGHT_ONLY hand filtering
+	climber.reset_to(left_only_hold.global_position + Vector2(0.0, 48.0))
+	await physics_frame
+	var r_pos: Vector2 = climber.get_hand_world_position(&"right")
+	var d_right_to_l: Vector2 = (left_only_hold.global_position - r_pos) / dmi.BRIDGE_BASE_SCALE
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_r", "dx": d_right_to_l.x, "dy": d_right_to_l.y})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "right", "down": true})
+	await physics_frame
+	await physics_frame
+	var right_rejected_left_only: bool = not climber.is_hand_anchored(&"right")
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "right", "down": false})
+	cur_hand_pos = climber.get_hand_world_position(&"left")
+	needed_delta = (left_only_hold.global_position - cur_hand_pos) / dmi.BRIDGE_BASE_SCALE
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": needed_delta.x, "dy": needed_delta.y})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": true})
+	await physics_frame
+	await physics_frame
+	_assert_true(right_rejected_left_only and climber.is_hand_anchored(&"left"), "LEFT_ONLY hold accepts left hand and rejects right hand")
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": false})
+
+	climber.reset_to(right_only_hold.global_position + Vector2(0.0, 48.0))
+	await physics_frame
+	cur_hand_pos = climber.get_hand_world_position(&"left")
+	needed_delta = (right_only_hold.global_position - cur_hand_pos) / dmi.BRIDGE_BASE_SCALE
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": needed_delta.x, "dy": needed_delta.y})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": true})
+	await physics_frame
+	await physics_frame
+	var left_rejected_right_only: bool = not climber.is_hand_anchored(&"left")
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": false})
+	r_pos = climber.get_hand_world_position(&"right")
+	var d_right_to_r: Vector2 = (right_only_hold.global_position - r_pos) / dmi.BRIDGE_BASE_SCALE
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_r", "dx": d_right_to_r.x, "dy": d_right_to_r.y})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "right", "down": true})
+	await physics_frame
+	await physics_frame
+	_assert_true(left_rejected_right_only and climber.is_hand_anchored(&"right"), "RIGHT_ONLY hold accepts right hand and rejects left hand")
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "right", "down": false})
+
+	# PHASE hold cycling & forced release
+	world.reset_world()
+	climber.reset_to(phase_hold.global_position + Vector2(0.0, 48.0))
+	await physics_frame
+	cur_hand_pos = climber.get_hand_world_position(&"left")
+	needed_delta = (phase_hold.global_position - cur_hand_pos) / dmi.BRIDGE_BASE_SCALE
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": needed_delta.x, "dy": needed_delta.y})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": true})
+	await physics_frame
+	await physics_frame
+	_assert_true(phase_hold.can_be_grabbed() and climber.is_hand_anchored(&"left"), "PHASE hold starts active and grabbable")
+	for _pf in range(145):
+		await physics_frame
+		if not phase_hold.can_be_grabbed():
+			break
+	_assert_true(not phase_hold.can_be_grabbed() and not climber.is_hand_anchored(&"left"), "PHASE hold cycles inactive and releases climber hand")
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": false})
+
+	# SLINGSHOT elastic charge & launch
+	var sling_res := {"count": 0}
+	var sling_cb: Callable = func(_vel: Vector2) -> void: sling_res["count"] = int(sling_res["count"]) + 1
+	climber.slingshot_launched.connect(sling_cb)
+	climber.reset_to(slingshot_hold.global_position + Vector2(0.0, 48.0))
+	await physics_frame
+	cur_hand_pos = climber.get_hand_world_position(&"left")
+	needed_delta = (slingshot_hold.global_position - cur_hand_pos) / dmi.BRIDGE_BASE_SCALE
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": needed_delta.x, "dy": needed_delta.y})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": true})
+	await physics_frame
+	await physics_frame
+	for _sf in range(6):
+		dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": 0, "dy": 42})
+		await physics_frame
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": false})
+	await physics_frame
+	_assert_true(
+		int(sling_res["count"]) == 1 and climber.velocity.y <= -520.0,
+		"SLINGSHOT hold charges on pull and catapults climber upward (vy=%.1f)" % climber.velocity.y
+	)
+	climber.slingshot_launched.disconnect(sling_cb)
+
+	# COUNTERWEIGHT pulley opposite motion
+	world.reset_world()
+	var cw_partner: ClimbHold = cw_hold.cw_partner
+	var cw_orig_y: float = cw_hold.position.y
+	var cwp_orig_y: float = cw_partner.position.y
+	climber.reset_to(cw_hold.global_position + Vector2(0.0, 48.0))
+	await physics_frame
+	cur_hand_pos = climber.get_hand_world_position(&"left")
+	needed_delta = (cw_hold.global_position - cur_hand_pos) / dmi.BRIDGE_BASE_SCALE
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": needed_delta.x, "dy": needed_delta.y})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": true})
+	await physics_frame
+	for _cwf in range(25):
+		await physics_frame
+	_assert_true(
+		cw_hold.position.y > cw_orig_y + 8.0 and cw_partner.position.y < cwp_orig_y - 8.0,
+		"COUNTERWEIGHT hold sinks while coupled partner rises symmetrically"
+	)
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": false})
+
+	# SwingRope tip grab & pumping
+	var rope0: SwingRope = swing_ropes[0]
+	rope0.reset_rope()
+	climber.reset_to(rope0.get_tip_world_pos() + Vector2(0.0, 45.0))
+	await physics_frame
+	cur_hand_pos = climber.get_hand_world_position(&"left")
+	needed_delta = (rope0.get_tip_world_pos() - cur_hand_pos) / dmi.BRIDGE_BASE_SCALE
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": needed_delta.x, "dy": needed_delta.y})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": true})
+	await physics_frame
+	await physics_frame
+	_assert_true(climber.is_hand_anchored(&"left") and rope0.is_grabbed(), "Climber grabs SwingRope tip")
+	for _rf in range(8):
+		dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": -38, "dy": 0})
+		await physics_frame
+	_assert_true(absf(rope0.angle) > 0.12 and rope0.current_velocity.length() > 30.0, "Pumping SwingRope builds swing angle and velocity")
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": false})
+
+	# LaserGate knockback during ACTIVE phase
+	var gate0: LaserGate = laser_gates[0]
+	gate0.reset_gate()
+	var laser_res := {"count": 0}
+	var laser_cb: Callable = func(_c: Node2D, _imp: Vector2) -> void: laser_res["count"] = int(laser_res["count"]) + 1
+	gate0.laser_hit_climber.connect(laser_cb)
+	for _gf in range(210):
+		await physics_frame
+		if gate0.is_active():
+			break
+	climber.reset_to(gate0.global_position)
+	await physics_frame
+	await physics_frame
+	_assert_true(
+		gate0.is_active() and int(laser_res["count"]) >= 1 and climber.velocity.length() >= 300.0,
+		"Active LaserGate zaps climber with knockback (speed=%.1f)" % climber.velocity.length()
+	)
+	gate0.laser_hit_climber.disconnect(laser_cb)
+
+	# WaterZone swimming + Dolphin Breach
+	var water0: WaterZone = water_zones[0]
+	var breach_res := {"count": 0}
+	var breach_cb: Callable = func(_v: Vector2) -> void: breach_res["count"] = int(breach_res["count"]) + 1
+	climber.water_breached.connect(breach_cb)
+	climber.reset_to(water0.global_position + Vector2(0.0, 80.0))
+	await physics_frame
+	await physics_frame
+	_assert_true(climber.is_in_water() and climber.get_move_mode() == climber.MoveMode.SWIM, "Entering WaterZone switches Climber into SWIM mode")
+	var swim_y_start: float = climber.global_position.y
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": true})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "right", "down": true})
+	for _swf in range(10):
+		dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": 0, "dy": 28})
+		dmi.process_packet_dict({"t": "m", "id": "test:mouse_r", "dx": 0, "dy": 28})
+		await physics_frame
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": false})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "right", "down": false})
+	_assert_true(climber.global_position.y < swim_y_start - 20.0 and climber.velocity.y < -120.0, "Cupped underwater paddles swim climber upward")
+
+	climber.global_position = Vector2(water0.global_position.x, water0.get_surface_y() + 6.0)
+	climber.velocity = Vector2(0.0, -340.0)
+	for _bf in range(5):
+		await physics_frame
+	_assert_true(int(breach_res["count"]) >= 1 and climber.velocity.y <= -320.0, "Exiting WaterZone surface upward triggers Dolphin Breach boost")
+	climber.water_breached.disconnect(breach_cb)
+
+	# WingPickup + Flap + ThermalZone Glide + auto-expire
+	var wp0: WingPickup = wing_pickups[0]
+	var tz0: ThermalZone = thermal_zones[0]
+	climber.reset_to(wp0.global_position)
+	await physics_frame
+	await physics_frame
+	_assert_true(climber.has_active_wings() and climber.get_move_mode() == climber.MoveMode.WING, "WingPickup activates WING mode")
+	climber.global_position = wp0.global_position + Vector2(0.0, -110.0)
+	climber.velocity = Vector2.ZERO
+	await physics_frame
+	for _flf in range(6):
+		dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": 0, "dy": 32})
+		dmi.process_packet_dict({"t": "m", "id": "test:mouse_r", "dx": 0, "dy": 32})
+		await physics_frame
+	_assert_true(climber.velocity.y < -80.0 and climber.get_wing_stamina_ratio() < 1.0, "Downward wing flaps generate upward lift and spend stamina")
+
+	climber.global_position = tz0.global_position
+	climber.velocity = Vector2(0.0, 20.0)
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": true})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "right", "down": true})
+	for _tzf in range(8):
+		await physics_frame
+	_assert_true(climber.is_gliding() and climber.velocity.y < -40.0, "Gliding inside ThermalZone lifts climber upward")
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": false})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "right", "down": false})
+
+	climber.global_position = Vector2(0.0, wp0.valid_y_min - 60.0)
+	await physics_frame
+	await physics_frame
+	_assert_true(not climber.has_active_wings(), "Wings automatically clear outside valid altitude bounds")
+
+	# GravityZone (LOW_G)
+	var gz0: GravityZone = gravity_zones[0]
+	climber.reset_to(gz0.global_position)
+	await physics_frame
+	await physics_frame
+	var vy0: float = climber.velocity.y
+	for _lgf in range(10):
+		await physics_frame
+	var dv_y: float = climber.velocity.y - vy0
+	_assert_true(
+		climber.is_in_low_g() and climber.get_move_mode() == climber.MoveMode.LOW_G and dv_y < 60.0,
+		"GravityZone activates LOW_G mode with strongly reduced fall acceleration (dvy=%.1f)" % dv_y
 	)
 
 	# 16. Practice Mode teleport, Checkpoint respawn, Purist reset & Victory ranked summary
@@ -619,6 +1042,56 @@ func _run_all_tests() -> void:
 	_assert_true(
 		not main_inst.practice_mode and not main_inst.checkpoint_mode and main_inst.current_section_index == 0,
 		"_restart_climb resets cleanly to Purist run at Stage 1"
+	)
+
+	# 17. Ground walk-back-to-center recovery after falling far outwards
+	climber.reset_to(Vector2(340.0, -560.0))
+	await physics_frame
+	# Let climber fall onto start floor and complete splat + walk back to center
+	var saw_walking_right: bool = false
+	for _wf in range(260):
+		await physics_frame
+		if climber.is_walking_to_center():
+			saw_walking_right = true
+		if saw_walking_right and not climber.is_walking_to_center():
+			break
+	var reached_starter_after_walk: bool = (
+		holds[0].global_position.distance_to(climber.get_shoulder_world_position(&"left")) <= climber.max_arm_reach
+		or holds[1].global_position.distance_to(climber.get_shoulder_world_position(&"right")) <= climber.max_arm_reach
+	)
+	_assert_true(
+		saw_walking_right
+		and not climber.is_walking_to_center()
+		and absf(climber.global_position.x) <= 5.0
+		and reached_starter_after_walk,
+		"After a big far-out fall, climber walks back to center (x=%.1f) within reach of starter holds" % climber.global_position.x
+	)
+
+	# Also verify short fall far to the left walks back to center
+	climber.reset_to(Vector2(-300.0, -140.0))
+	await physics_frame
+	var saw_walking_left: bool = false
+	for _wf2 in range(180):
+		await physics_frame
+		if climber.is_walking_to_center():
+			saw_walking_left = true
+		if saw_walking_left and not climber.is_walking_to_center():
+			break
+	_assert_true(
+		saw_walking_left and not climber.is_walking_to_center() and absf(climber.global_position.x) <= 5.0,
+		"After a short far-left fall, climber walks back to center (x=%.1f)" % climber.global_position.x
+	)
+
+	# Elevated stage platforms must NOT trigger ground walk-to-center (even when far from x = 0)
+	var stage5_base_y: float = float(world.sections[4]["y_bottom"])
+	climber.reset_to(Vector2(140.0, stage5_base_y - 560.0 - 48.0 - 40.0))
+	for _ef in range(40):
+		await physics_frame
+	_assert_true(
+		climber.is_on_floor()
+		and not climber.is_walking_to_center()
+		and absf(climber.global_position.x - 140.0) < 5.0,
+		"Elevated off-center platforms do not trigger start-floor walk-to-center"
 	)
 
 	climber.global_position = Vector2(20.0, world.summit_y - 52.0)

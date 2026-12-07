@@ -127,6 +127,8 @@ var _sfx_splat: AudioStreamWAV
 var _sfx_bell: AudioStreamWAV
 var _sfx_bumper: AudioStreamWAV
 var _sfx_bird_squawk: AudioStreamWAV
+var _sfx_laser_zap: AudioStreamWAV
+var _sfx_wings: AudioStreamWAV
 
 
 func _ready() -> void:
@@ -135,6 +137,8 @@ func _ready() -> void:
 	_load_persistent_data()
 
 	_climber.set_holds(_world.get_holds())
+	if _climber.has_method("set_ropes"):
+		_climber.call("set_ropes", _world.get_swing_ropes())
 	if _climber.has_method("set_vfx_spawner"):
 		_climber.call("set_vfx_spawner", _vfx_spawner)
 	if _climber.has_method("set_birds"):
@@ -170,11 +174,19 @@ func _exit_tree() -> void:
 
 func _physics_process(_delta: float) -> void:
 	if state == GameState.PLAYING:
-		var wind_vec: Vector2 = _world.compute_wind_at(_climber.global_position)
-		if _climber.has_method("set_external_wind"):
+		var cpos: Vector2 = _climber.global_position
+		var wind_vec: Vector2 = _world.compute_wind_at(cpos)
+		var water_z: WaterZone = _world.get_water_zone_at(cpos)
+		var thermal_z: ThermalZone = _world.get_thermal_zone_at(cpos)
+		var gravity_z: GravityZone = _world.get_gravity_zone_at(cpos)
+		if _climber.has_method("set_environment_zones"):
+			_climber.call("set_environment_zones", wind_vec, water_z, thermal_z, gravity_z)
+		elif _climber.has_method("set_external_wind"):
 			_climber.call("set_external_wind", wind_vec)
 	else:
-		if _climber.has_method("set_external_wind"):
+		if _climber.has_method("set_environment_zones"):
+			_climber.call("set_environment_zones", Vector2.ZERO, null, null, null)
+		elif _climber.has_method("set_external_wind"):
 			_climber.call("set_external_wind", Vector2.ZERO)
 
 
@@ -405,6 +417,8 @@ func _init_audio() -> void:
 	_sfx_bell = ProceduralSFX.create_bell_ding_sound()
 	_sfx_bumper = ProceduralSFX.create_bumper_sound()
 	_sfx_bird_squawk = ProceduralSFX.create_bird_squawk_sound()
+	_sfx_laser_zap = ProceduralSFX.create_laser_zap_sound()
+	_sfx_wings = ProceduralSFX.create_wing_flap_sound()
 
 
 func _load_persistent_data() -> void:
@@ -451,6 +465,14 @@ func _connect_signals() -> void:
 		_climber.hand_anchor_changed.connect(_on_climber_hand_anchor_changed_fallback)
 	if _climber.has_signal("sticky_hold_stuck"):
 		_climber.connect("sticky_hold_stuck", Callable(self, "_on_climber_sticky_hold_stuck"))
+	if _climber.has_signal("water_breached"):
+		_climber.connect("water_breached", Callable(self, "_on_climber_water_breached"))
+	if _climber.has_signal("wings_changed"):
+		_climber.connect("wings_changed", Callable(self, "_on_climber_wings_changed"))
+	if _climber.has_signal("slingshot_launched"):
+		_climber.connect("slingshot_launched", Callable(self, "_on_climber_slingshot_launched"))
+	if _climber.has_signal("hand_burned"):
+		_climber.connect("hand_burned", Callable(self, "_on_climber_hand_burned"))
 
 	_world.summit_reached.connect(_on_summit_reached)
 
@@ -463,6 +485,10 @@ func _connect_signals() -> void:
 		bird.bird_swatted.connect(_on_bird_swatted)
 	for bell in _world.get_bells():
 		bell.bell_rung.connect(_on_bell_rung)
+	for wp in _world.get_wing_pickups():
+		wp.wings_collected.connect(_on_wing_pickup_collected)
+	for gate in _world.get_laser_gates():
+		gate.laser_hit_climber.connect(_on_laser_gate_hit)
 
 	_start_coop_btn.pressed.connect(_on_toggle_coop_pressed)
 	_start_checkpoint_btn.pressed.connect(_on_toggle_checkpoint_pressed)
@@ -791,6 +817,24 @@ func _on_new_stage_reached(sec_idx: int, sec: Dictionary) -> void:
 	})
 	_refresh_splits_ui()
 
+	match sec_idx:
+		10:
+			_show_toast("ACT II! Water: Hold mouse to paddle, release to recover!", 3.6)
+		11:
+			_show_toast("HOT holds burn fast! Pull SLINGSHOT holds down & release!", 3.4)
+		12:
+			_show_toast("L/R holds match hands! Grab vines & pump left/right to swing!", 3.4)
+		13:
+			_show_toast("Grab WINGS! Flap mice DOWN to fly, hold buttons to GLIDE!", 3.6)
+		14:
+			_show_toast("Watch PHASE hold timers & time the LASER gates!", 3.4)
+		15:
+			_show_toast("HYBRID! Fly between floating water bubbles & breach upward!", 3.6)
+		16:
+			_show_toast("LOW-G SPACE! Gentle pulls launch far · Pull COUNTERWEIGHT pulleys!", 3.6)
+		17:
+			_show_toast("FINAL STAGE: THE APEX! Every skill to the 466 m Summit!", 3.8)
+
 
 func _on_first_climb_action() -> void:
 	if state == GameState.PLAYING and not timer_running:
@@ -900,6 +944,45 @@ func _on_climber_sticky_hold_stuck(hand: StringName) -> void:
 	_vfx_spawner.spawn_floating_callout(hpos + Vector2(0.0, -24.0), "STICKY!", Color("facc15"), 0.95)
 
 
+func _on_wing_pickup_collected(_climber_node: Node2D, pickup: WingPickup) -> void:
+	_camera_shake = maxf(_camera_shake, 3.0)
+	_vfx_spawner.spawn_sparks(pickup.global_position, Color("fde047"), 14)
+	_vfx_spawner.spawn_feathers(pickup.global_position, 10)
+	_vfx_spawner.spawn_floating_callout(pickup.global_position + Vector2(0.0, -36.0), "WINGS!", Color("fde047"), 1.2)
+	_play_event_sfx(_sfx_wings, -2.0)
+	_show_toast("WINGS! Flap mice DOWN to fly, hold buttons to GLIDE!", 3.2)
+
+
+func _on_laser_gate_hit(_climber_node: Node2D, _impulse: Vector2) -> void:
+	_camera_shake = maxf(_camera_shake, 7.6)
+	_last_fall_cause = "laser"
+	_vfx_spawner.spawn_sparks(_climber.global_position, Color("f43f5e"), 16)
+	_vfx_spawner.spawn_floating_callout(_climber.global_position + Vector2(0.0, -48.0), "ZAPPED!", Color("f43f5e"), 1.2)
+	_play_event_sfx(_sfx_laser_zap, -2.0)
+	_show_toast("ZAPPED! Time the laser cycles!")
+
+
+func _on_climber_water_breached(_breach_vel: Vector2) -> void:
+	_camera_shake = maxf(_camera_shake, 4.2)
+	_vfx_spawner.spawn_floating_callout(_climber.global_position + Vector2(0.0, -48.0), "BREACH!", Color("22d3ee"), 1.15)
+
+
+func _on_climber_wings_changed(active: bool) -> void:
+	if not active and state == GameState.PLAYING:
+		_show_toast("Wings faded – back to pure climbing!", 2.2)
+
+
+func _on_climber_slingshot_launched(_launch_vel: Vector2) -> void:
+	_camera_shake = maxf(_camera_shake, 5.8)
+	_trigger_hit_stop(0.04)
+	_vfx_spawner.spawn_floating_callout(_climber.global_position + Vector2(0.0, -56.0), "SLINGSHOT!", Color("f472b6"), 1.25)
+
+
+func _on_climber_hand_burned(hand: StringName) -> void:
+	var hpos: Vector2 = _climber.get_hand_world_position(hand)
+	_vfx_spawner.spawn_floating_callout(hpos + Vector2(0.0, -24.0), "HOT!", Color("fb923c"), 1.0)
+
+
 func _on_climber_big_fall_landed(drop_meters: float) -> void:
 	falls_count += 1
 	total_meters_fallen += drop_meters
@@ -953,6 +1036,10 @@ func _on_climber_hold_slipped(hand: StringName, reason: String) -> void:
 	elif reason == "tension":
 		_vfx_spawner.spawn_sparks(hpos, Color("f87171"), 8)
 		_show_toast("Overstretched – grip snapped!")
+	elif reason == "burn":
+		_show_toast("Too hot – hand burned!")
+	elif reason == "phase":
+		_show_toast("Phase hold faded!")
 
 
 func _on_summit_reached() -> void:
@@ -1298,7 +1385,16 @@ func _update_hud() -> void:
 	var right_txt: String = "GRAB" if right_anchored else "free"
 	var left_prefix: String = "P1" if coop_tracker.enabled else "L"
 	var right_prefix: String = "P2" if coop_tracker.enabled else "R"
-	_hand_status_label.text = "%s: %s  |  %s: %s" % [left_prefix, left_txt, right_prefix, right_txt]
+	var mode_tag: String = ""
+	if _climber.has_method("is_in_water") and bool(_climber.call("is_in_water")):
+		mode_tag = " · SWIM"
+	elif _climber.has_method("has_active_wings") and bool(_climber.call("has_active_wings")):
+		var pct: int = int(round(float(_climber.call("get_wing_stamina_ratio")) * 100.0))
+		var glide_lbl: String = "GLIDE" if (_climber.has_method("is_gliding") and bool(_climber.call("is_gliding"))) else "WINGS"
+		mode_tag = " · %s %d%%" % [glide_lbl, pct]
+	elif _climber.has_method("is_in_low_g") and bool(_climber.call("is_in_low_g")):
+		mode_tag = " · LOW-G"
+	_hand_status_label.text = "%s: %s  |  %s: %s%s" % [left_prefix, left_txt, right_prefix, right_txt, mode_tag]
 
 	if _dual_mouse_widget != null:
 		var left_pressed: bool = bool(dmi.is_grab_pressed(&"left")) if dmi != null else false

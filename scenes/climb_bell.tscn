@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/climb_bell.gd" id="1_climb_bell"]
+[ext_resource type="Texture2D" path="res://assets/sprites/hires/climb_bell.png" id="2_bell_tex"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_bell"]
 radius = 24.0
@@ -15,3 +16,5 @@ script = ExtResource("1_climb_bell")
 shape = SubResource("CircleShape2D_bell")
 
 [node name="CustomSprite" type="Sprite2D" parent="."]
+scale = Vector2(0.078, 0.078)
+texture = ExtResource("2_bell_tex")

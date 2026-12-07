@@ -6,13 +6,13 @@ extends RefCounted
 
 
 static func compute_rank(time_sec: float, falls: int, purist: bool) -> String:
-	if purist and time_sec <= 240.0 and falls == 0:
+	if purist and time_sec <= 480.0 and falls == 0:
 		return "S+"
-	if purist and time_sec <= 360.0 and falls <= 2:
+	if purist and time_sec <= 720.0 and falls <= 3:
 		return "S"
-	if (purist and time_sec <= 600.0 and falls <= 6) or (not purist and time_sec <= 360.0 and falls <= 2):
+	if (purist and time_sec <= 1140.0 and falls <= 10) or (not purist and time_sec <= 720.0 and falls <= 3):
 		return "A"
-	if time_sec <= 900.0:
+	if time_sec <= 1680.0:
 		return "B"
 	return "C"
 

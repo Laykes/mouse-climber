@@ -21,6 +21,7 @@ func _ready() -> void:
 	monitorable = false
 	body_entered.connect(_on_body_entered)
 	_sync_collision_shape()
+	_sync_custom_sprite_scale(1.0, 1.0)
 	queue_redraw()
 
 
@@ -30,15 +31,14 @@ func configure(world_pos: Vector2, launch_vel: Vector2, size: Vector2 = Vector2(
 	pad_size = size
 	if is_inside_tree():
 		_sync_collision_shape()
+		_sync_custom_sprite_scale(1.0, 1.0)
 		queue_redraw()
 
 
 func reset_pad() -> void:
 	_cooldown = 0.0
 	_bounce_anim = 0.0
-	var sprite := get_node_or_null("CustomSprite") as Sprite2D
-	if sprite != null:
-		sprite.scale = Vector2.ONE
+	_sync_custom_sprite_scale(1.0, 1.0)
 	queue_redraw()
 
 
@@ -53,9 +53,7 @@ func _physics_process(delta: float) -> void:
 
 	if _bounce_anim > 0.0:
 		_bounce_anim = maxf(0.0, _bounce_anim - delta * 4.5)
-		var sprite := get_node_or_null("CustomSprite") as Sprite2D
-		if sprite != null and sprite.texture != null:
-			sprite.scale = Vector2(1.0 + _bounce_anim * 0.14, 1.0 - _bounce_anim * 0.22)
+		_sync_custom_sprite_scale(1.0 + _bounce_anim * 0.14, 1.0 - _bounce_anim * 0.22)
 		queue_redraw()
 
 
@@ -81,6 +79,17 @@ func _sync_collision_shape() -> void:
 	var rect := RectangleShape2D.new()
 	rect.size = pad_size
 	col.shape = rect
+
+
+func _sync_custom_sprite_scale(mult_x: float, mult_y: float) -> void:
+	var sprite := get_node_or_null("CustomSprite") as Sprite2D
+	if sprite == null or sprite.texture == null:
+		return
+	var tsz: Vector2 = sprite.texture.get_size()
+	if tsz.x <= 0.0 or tsz.y <= 0.0:
+		return
+	var base_sc: float = (pad_size.x * 1.18) / tsz.x
+	sprite.scale = Vector2(base_sc * mult_x, base_sc * mult_y)
 
 
 func _draw() -> void:

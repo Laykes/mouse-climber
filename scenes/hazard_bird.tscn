@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/hazard_bird.gd" id="1_hazard_bird"]
+[ext_resource type="Texture2D" path="res://assets/sprites/hires/hazard_bird.png" id="2_bird_tex"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_bird"]
 radius = 22.0
@@ -15,3 +16,5 @@ script = ExtResource("1_hazard_bird")
 shape = SubResource("CircleShape2D_bird")
 
 [node name="CustomSprite" type="Sprite2D" parent="."]
+scale = Vector2(0.082, 0.082)
+texture = ExtResource("2_bird_tex")

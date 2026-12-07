@@ -1,12 +1,14 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/climber.gd" id="1_climber_script"]
+[ext_resource type="Texture2D" path="res://assets/sprites/hires/climber_body.png" id="2_body_tex"]
 
 [sub_resource type="CapsuleShape2D" id="CapsuleShape2D_climber"]
 radius = 18.0
 height = 72.0
 
 [node name="Climber" type="CharacterBody2D"]
+z_index = 5
 collision_layer = 1
 collision_mask = 1
 script = ExtResource("1_climber_script")
@@ -31,8 +33,12 @@ end_cap_mode = 2
 antialiased = true
 
 [node name="CustomVisuals" type="Node2D" parent="."]
+z_index = -1
 
 [node name="BodySprite" type="Sprite2D" parent="CustomVisuals"]
+position = Vector2(0, -12)
+scale = Vector2(0.084, 0.084)
+texture = ExtResource("2_body_tex")
 
 [node name="SfxPlayer" type="AudioStreamPlayer" parent="."]
 

@@ -1,5 +1,9 @@
 # AGENTS.md
 
+@[projects](/home/lukas/Projects/AGENTS.md)
+
+---
+
 This is a Godot 4.7 (GDScript) 2D physics climbing game controlled independently with two physical mice via `tools/dual_mouse_bridge.py` (`127.0.0.1:4242`) into the `DualMouseInput` autoload, with a built-in 1-mouse fallback mode.
 
 - Preserve the optional `CustomSprite` / `CustomVisuals/BodySprite` nodes in scenes so custom PNG art can be dropped in without touching physics or hitboxes.

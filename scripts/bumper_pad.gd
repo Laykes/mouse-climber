@@ -23,6 +23,7 @@ func _ready() -> void:
 	monitorable = false
 	body_entered.connect(_on_body_entered)
 	_sync_collision_shape()
+	_sync_custom_sprite_scale(1.0)
 	queue_redraw()
 
 
@@ -32,6 +33,7 @@ func configure(world_pos: Vector2, p_radius: float = 28.0, p_bounce_speed: float
 	bounce_speed = maxf(50.0, p_bounce_speed)
 	if is_inside_tree():
 		_sync_collision_shape()
+		_sync_custom_sprite_scale(1.0)
 		queue_redraw()
 
 
@@ -48,12 +50,8 @@ func _physics_process(delta: float) -> void:
 
 	if _pulse_anim > 0.0:
 		_pulse_anim = maxf(0.0, _pulse_anim - delta * 4.8)
-		var sprite := get_node_or_null("CustomSprite") as Sprite2D
-		if sprite != null and sprite.texture != null:
-			var pop: float = 1.0 + sin(_pulse_anim * PI) * 0.26
-			sprite.scale = Vector2(pop, pop)
-			if _pulse_anim <= 0.001:
-				sprite.scale = Vector2.ONE
+		var pop: float = 1.0 + sin(_pulse_anim * PI) * 0.26 if _pulse_anim > 0.001 else 1.0
+		_sync_custom_sprite_scale(pop)
 		queue_redraw()
 	else:
 		queue_redraw()
@@ -92,6 +90,16 @@ func _sync_collision_shape() -> void:
 	var circle := CircleShape2D.new()
 	circle.radius = radius
 	col.shape = circle
+
+
+func _sync_custom_sprite_scale(mult: float) -> void:
+	var sprite := get_node_or_null("CustomSprite") as Sprite2D
+	if sprite == null or sprite.texture == null:
+		return
+	var tsz: Vector2 = sprite.texture.get_size()
+	var max_dim: float = maxf(1.0, maxf(tsz.x, tsz.y))
+	var base_sc: float = (radius * 2.30) / max_dim
+	sprite.scale = Vector2(base_sc * mult, base_sc * mult)
 
 
 func _draw() -> void:

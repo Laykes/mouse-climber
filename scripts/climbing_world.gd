@@ -3,7 +3,8 @@ extends Node2D
 
 ## Modular vertical climbing tower built from Skill-Check Ebenen in LevelSections.
 ## Builds background biomes, cliff geometry, platforms, overhangs, slopes, rails, holds,
-## spring pads, wind zones, bumper pads, hazard birds, and interactive bells.
+## spring pads, wind zones, water zones, wing pickups, thermals, low-G zones, swing ropes,
+## laser gates, bumper pads, hazard birds, and interactive bells.
 
 signal summit_reached()
 
@@ -17,8 +18,17 @@ const WIND_ZONE_SCENE: PackedScene = preload("res://scenes/wind_zone.tscn")
 const BUMPER_PAD_SCENE: PackedScene = preload("res://scenes/bumper_pad.tscn")
 const HAZARD_BIRD_SCENE: PackedScene = preload("res://scenes/hazard_bird.tscn")
 const CLIMB_BELL_SCENE: PackedScene = preload("res://scenes/climb_bell.tscn")
+const WATER_ZONE_SCENE: PackedScene = preload("res://scenes/water_zone.tscn")
+const WING_PICKUP_SCENE: PackedScene = preload("res://scenes/wing_pickup.tscn")
+const THERMAL_ZONE_SCENE: PackedScene = preload("res://scenes/thermal_zone.tscn")
+const GRAVITY_ZONE_SCENE: PackedScene = preload("res://scenes/gravity_zone.tscn")
+const SWING_ROPE_SCENE: PackedScene = preload("res://scenes/swing_rope.tscn")
+const LASER_GATE_SCENE: PackedScene = preload("res://scenes/laser_gate.tscn")
 
-var summit_y: float = -4560.0
+const CLIFF_WALL_DARK_PATH: String = "res://assets/environment/layer2_cliff_wall_dark.png"
+const CLIFF_WALL_CANYON_PATH: String = "res://assets/environment/layer2_cliff_wall_canyon.png"
+
+var summit_y: float = -27960.0
 var sections: Array[Dictionary] = []
 
 var _holds: Array[ClimbHold] = []
@@ -27,6 +37,13 @@ var _wind_zones: Array[WindZone] = []
 var _bumper_pads: Array[BumperPad] = []
 var _birds: Array[HazardBird] = []
 var _bells: Array[ClimbBell] = []
+var _water_zones: Array[WaterZone] = []
+var _wing_pickups: Array[WingPickup] = []
+var _thermal_zones: Array[ThermalZone] = []
+var _gravity_zones: Array[GravityZone] = []
+var _swing_ropes: Array[SwingRope] = []
+var _laser_gates: Array[LaserGate] = []
+var _cw_cables: Array[Dictionary] = []
 var _biome_renderer: BiomeRenderer = null
 var _summit_triggered: bool = false
 
@@ -39,6 +56,21 @@ func _ready() -> void:
 	_build_sections_content()
 	_build_altitude_markers()
 	_build_summit_flag_and_zone()
+
+
+func _process(_delta: float) -> void:
+	for cable_info in _cw_cables:
+		var line := cable_info["line"] as Line2D
+		var a := cable_info["a"] as ClimbHold
+		var b := cable_info["b"] as ClimbHold
+		var py: float = float(cable_info["pulley_y"])
+		if is_instance_valid(line) and is_instance_valid(a) and is_instance_valid(b):
+			line.points = PackedVector2Array([
+				a.global_position,
+				Vector2(a.global_position.x, py),
+				Vector2(b.global_position.x, py),
+				b.global_position,
+			])
 
 
 func get_holds() -> Array[ClimbHold]:
@@ -65,6 +97,30 @@ func get_bells() -> Array[ClimbBell]:
 	return _bells
 
 
+func get_water_zones() -> Array[WaterZone]:
+	return _water_zones
+
+
+func get_wing_pickups() -> Array[WingPickup]:
+	return _wing_pickups
+
+
+func get_thermal_zones() -> Array[ThermalZone]:
+	return _thermal_zones
+
+
+func get_gravity_zones() -> Array[GravityZone]:
+	return _gravity_zones
+
+
+func get_swing_ropes() -> Array[SwingRope]:
+	return _swing_ropes
+
+
+func get_laser_gates() -> Array[LaserGate]:
+	return _laser_gates
+
+
 func get_biome_renderer() -> BiomeRenderer:
 	return _biome_renderer
 
@@ -75,6 +131,27 @@ func compute_wind_at(pos: Vector2) -> Vector2:
 		if is_instance_valid(wz) and wz.contains_point(pos):
 			total_wind += wz.get_current_wind_force()
 	return total_wind
+
+
+func get_water_zone_at(pos: Vector2) -> WaterZone:
+	for wz in _water_zones:
+		if is_instance_valid(wz) and wz.contains_point(pos):
+			return wz
+	return null
+
+
+func get_thermal_zone_at(pos: Vector2) -> ThermalZone:
+	for tz in _thermal_zones:
+		if is_instance_valid(tz) and tz.contains_point(pos):
+			return tz
+	return null
+
+
+func get_gravity_zone_at(pos: Vector2) -> GravityZone:
+	for gz in _gravity_zones:
+		if is_instance_valid(gz) and gz.contains_point(pos):
+			return gz
+	return null
 
 
 func refresh_wall_markers(
@@ -140,6 +217,24 @@ func reset_world() -> void:
 	for bell in _bells:
 		if is_instance_valid(bell):
 			bell.reset_bell()
+	for wz_w in _water_zones:
+		if is_instance_valid(wz_w):
+			wz_w.reset_zone()
+	for wp in _wing_pickups:
+		if is_instance_valid(wp):
+			wp.reset_pickup()
+	for tz in _thermal_zones:
+		if is_instance_valid(tz):
+			tz.reset_zone()
+	for gz in _gravity_zones:
+		if is_instance_valid(gz):
+			gz.reset_zone()
+	for rope in _swing_ropes:
+		if is_instance_valid(rope):
+			rope.reset_rope()
+	for gate in _laser_gates:
+		if is_instance_valid(gate):
+			gate.reset_gate()
 
 
 func is_position_in_summit_zone(climber_pos: Vector2) -> bool:
@@ -236,7 +331,7 @@ func _build_cliff_and_base() -> void:
 	shadow_pts.append(Vector2(45.0, 220.0))
 	left_edge_pts.append(Vector2(-360.0, START_FLOOR_Y))
 
-	var step_count: int = 20
+	var step_count: int = maxi(24, sections.size() * 2)
 	for s in range(1, step_count):
 		var frac: float = float(s) / float(step_count)
 		var y: float = lerpf(START_FLOOR_Y, summit_y, frac)
@@ -265,24 +360,32 @@ func _build_cliff_and_base() -> void:
 	shadow_pts.append(Vector2(360.0, 220.0))
 	right_edge_pts.append(Vector2(360.0, START_FLOOR_Y))
 
-	# Semi-translucent cliff rock so BiomeRenderer (-12) tints each biome while holds stay high-contrast
+	# Hand-painted vertically stacked cliff column sprites (Layer 2 of Disney Multiplane stack)
+	var cliff_dark_tex: Texture2D = _load_world_texture(CLIFF_WALL_DARK_PATH)
+	var cliff_canyon_tex: Texture2D = _load_world_texture(CLIFF_WALL_CANYON_PATH)
+	var has_cliff_art: bool = cliff_dark_tex != null or cliff_canyon_tex != null
+
+	# Semi-translucent cliff rock backing (hidden/softened when hand-painted cliff sprites are present)
 	var cliff := Polygon2D.new()
-	cliff.z_index = -10
-	cliff.color = Color(0.14, 0.18, 0.25, 0.76)
+	cliff.z_index = -11
+	cliff.color = Color(0.14, 0.18, 0.25, 0.22 if has_cliff_art else 0.76)
 	cliff.polygon = cliff_pts
 	add_child(cliff)
 
 	var shadow_facet := Polygon2D.new()
-	shadow_facet.z_index = -9
-	shadow_facet.color = Color(0.08, 0.11, 0.17, 0.46)
+	shadow_facet.z_index = -11
+	shadow_facet.color = Color(0.08, 0.11, 0.17, 0.12 if has_cliff_art else 0.46)
 	shadow_facet.polygon = shadow_pts
 	add_child(shadow_facet)
+
+	if has_cliff_art:
+		_build_painted_cliff_column(cliff_dark_tex, cliff_canyon_tex)
 
 	for edge_pts in [left_edge_pts, right_edge_pts]:
 		var rim := Line2D.new()
 		rim.z_index = -8
 		rim.width = 3.0
-		rim.default_color = Color(0.75, 0.85, 0.96, 0.22)
+		rim.default_color = Color(0.75, 0.85, 0.96, 0.08 if has_cliff_art else 0.22)
 		rim.points = edge_pts
 		add_child(rim)
 
@@ -451,7 +554,96 @@ func _build_sections_content() -> void:
 				add_child(bell)
 				_bells.append(bell)
 
-		# Holds (+ visible track lines for MOVING and ORBIT holds)
+		# Water zones
+		var water_specs_var: Variant = sec.get("water_zones", [])
+		if water_specs_var is Array:
+			for w_item in water_specs_var as Array:
+				var w_spec: Dictionary = w_item as Dictionary
+				var wz_w := WATER_ZONE_SCENE.instantiate() as WaterZone
+				var w_pos: Vector2 = (w_spec["pos"] as Vector2) + Vector2(0.0, base_y)
+				var w_size: Vector2 = w_spec.get("size", Vector2(400.0, 420.0)) as Vector2
+				var w_cur: Vector2 = w_spec.get("current", Vector2.ZERO) as Vector2
+				var w_grav: float = float(w_spec.get("water_gravity", 145.0))
+				var w_bubble: bool = bool(w_spec.get("is_bubble", false))
+				wz_w.configure(w_pos, w_size, w_cur, w_grav, w_bubble)
+				add_child(wz_w)
+				_water_zones.append(wz_w)
+
+		# Thermal updraft zones
+		var thermal_specs_var: Variant = sec.get("thermal_zones", [])
+		if thermal_specs_var is Array:
+			for t_item in thermal_specs_var as Array:
+				var t_spec: Dictionary = t_item as Dictionary
+				var tz := THERMAL_ZONE_SCENE.instantiate() as ThermalZone
+				var t_pos: Vector2 = (t_spec["pos"] as Vector2) + Vector2(0.0, base_y)
+				var t_size: Vector2 = t_spec.get("size", Vector2(180.0, 420.0)) as Vector2
+				var t_force: float = float(t_spec.get("updraft_force", 560.0))
+				var t_bonus: float = float(t_spec.get("glide_bonus", 1.85))
+				tz.configure(t_pos, t_size, t_force, t_bonus)
+				add_child(tz)
+				_thermal_zones.append(tz)
+
+		# Gravity zones (Low-G)
+		var grav_specs_var: Variant = sec.get("gravity_zones", [])
+		if grav_specs_var is Array:
+			for g_item in grav_specs_var as Array:
+				var g_spec: Dictionary = g_item as Dictionary
+				var gz := GRAVITY_ZONE_SCENE.instantiate() as GravityZone
+				var g_pos: Vector2 = (g_spec["pos"] as Vector2) + Vector2(0.0, base_y)
+				var g_size: Vector2 = g_spec.get("size", Vector2(920.0, 1740.0)) as Vector2
+				var g_scale: float = float(g_spec.get("gravity_scale", 0.18))
+				var g_drag: float = float(g_spec.get("air_drag", 0.18))
+				gz.configure(g_pos, g_size, g_scale, g_drag)
+				add_child(gz)
+				_gravity_zones.append(gz)
+
+		# Wing pickups
+		var wing_specs_var: Variant = sec.get("wing_pickups", [])
+		if wing_specs_var is Array:
+			var sec_y_top: float = float(sec["y_top"])
+			for wp_item in wing_specs_var as Array:
+				var wp_spec: Dictionary = wp_item as Dictionary
+				var wp := WING_PICKUP_SCENE.instantiate() as WingPickup
+				var wp_pos: Vector2 = (wp_spec["pos"] as Vector2) + Vector2(0.0, base_y)
+				var wp_stam: float = float(wp_spec.get("max_stamina", 100.0))
+				var wp_ymin: float = (base_y + float(wp_spec["valid_y_min"])) if wp_spec.has("valid_y_min") else (sec_y_top - 140.0)
+				var wp_ymax: float = (base_y + float(wp_spec["valid_y_max"])) if wp_spec.has("valid_y_max") else (base_y + 160.0)
+				wp.configure(wp_pos, wp_stam, wp_ymin, wp_ymax)
+				add_child(wp)
+				_wing_pickups.append(wp)
+
+		# Swing ropes
+		var rope_specs_var: Variant = sec.get("swing_ropes", [])
+		if rope_specs_var is Array:
+			for r_item in rope_specs_var as Array:
+				var r_spec: Dictionary = r_item as Dictionary
+				var rope := SWING_ROPE_SCENE.instantiate() as SwingRope
+				var r_pos: Vector2 = (r_spec["pos"] as Vector2) + Vector2(0.0, base_y)
+				var r_len: float = float(r_spec.get("length", 145.0))
+				var r_ang: float = float(r_spec.get("max_angle", 1.25))
+				var r_rad: float = float(r_spec.get("grab_radius", 30.0))
+				rope.configure(r_pos, r_len, r_ang, r_rad)
+				add_child(rope)
+				_swing_ropes.append(rope)
+
+		# Laser gates
+		var laser_specs_var: Variant = sec.get("laser_gates", [])
+		if laser_specs_var is Array:
+			for l_item in laser_specs_var as Array:
+				var l_spec: Dictionary = l_item as Dictionary
+				var gate := LASER_GATE_SCENE.instantiate() as LaserGate
+				var l_start: Vector2 = (l_spec["start"] as Vector2) + Vector2(0.0, base_y)
+				var l_end: Vector2 = (l_spec["end"] as Vector2) + Vector2(0.0, base_y)
+				var l_period: float = float(l_spec.get("period", 3.2))
+				var l_on: float = float(l_spec.get("on_duration", 1.15))
+				var l_phase: float = float(l_spec.get("phase", 0.0))
+				var l_kb: float = float(l_spec.get("knockback", 560.0))
+				gate.configure(l_start, l_end, l_period, l_on, l_phase, l_kb)
+				add_child(gate)
+				_laser_gates.append(gate)
+
+		# Holds (+ visible track lines for MOVING, ORBIT, and COUNTERWEIGHT pairs)
+		var cw_pairs: Dictionary = {}
 		for hold_spec in sec["holds"]:
 			var world_pos: Vector2 = (hold_spec["pos"] as Vector2) + Vector2(0.0, base_y)
 			var h_size: ClimbHold.HoldSize = hold_spec["size"]
@@ -469,6 +661,16 @@ func _build_sections_content() -> void:
 				_build_orbit_track(hold.get_orbit_center(), hold.orbit_radius)
 			add_child(hold)
 			_holds.append(hold)
+
+			if h_type == ClimbHold.HoldType.COUNTERWEIGHT and not hold.pair_id.is_empty():
+				if cw_pairs.has(hold.pair_id):
+					var partner := cw_pairs[hold.pair_id] as ClimbHold
+					if is_instance_valid(partner):
+						hold.cw_partner = partner
+						partner.cw_partner = hold
+						_build_counterweight_pulley(partner, hold)
+				else:
+					cw_pairs[hold.pair_id] = hold
 
 
 func _spawn_platform(plat: Dictionary, base_y: float, accent: Color) -> void:
@@ -637,6 +839,42 @@ func _build_orbit_track(center: Vector2, radius: float) -> void:
 	add_child(hub_inner)
 
 
+func _build_counterweight_pulley(a: ClimbHold, b: ClimbHold) -> void:
+	var pa: Vector2 = a.get_origin_pos()
+	var pb: Vector2 = b.get_origin_pos()
+	var pulley_y: float = minf(pa.y, pb.y) - maxf(a.cw_travel, b.cw_travel) - 36.0
+
+	var cable := Line2D.new()
+	cable.z_index = -5
+	cable.width = 2.8
+	cable.default_color = Color("eab308")
+	cable.points = PackedVector2Array([
+		pa,
+		Vector2(pa.x, pulley_y),
+		Vector2(pb.x, pulley_y),
+		pb,
+	])
+	add_child(cable)
+	_cw_cables.append({
+		"line": cable,
+		"a": a,
+		"b": b,
+		"pulley_y": pulley_y,
+	})
+
+	for px in [pa.x, pb.x]:
+		var wheel_outer := Polygon2D.new()
+		wheel_outer.z_index = -4
+		wheel_outer.color = Color("475569")
+		wheel_outer.polygon = _make_circle_polygon(Vector2(px, pulley_y), 11.0, 14)
+		add_child(wheel_outer)
+		var wheel_hub := Polygon2D.new()
+		wheel_hub.z_index = -3
+		wheel_hub.color = Color("facc15")
+		wheel_hub.polygon = _make_circle_polygon(Vector2(px, pulley_y), 4.5, 10)
+		add_child(wheel_hub)
+
+
 func _make_circle_polygon(center: Vector2, radius: float, segs: int) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	pts.resize(segs)
@@ -720,3 +958,118 @@ func _on_summit_zone_body_entered(body: Node2D) -> void:
 	if body is Climber:
 		_summit_triggered = true
 		summit_reached.emit()
+
+
+func _load_world_texture(res_path: String) -> Texture2D:
+	if ResourceLoader.exists(res_path):
+		var res: Resource = load(res_path)
+		if res is Texture2D:
+			return res as Texture2D
+	var abs_path: String = ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_path):
+		var img := Image.new()
+		if img.load(abs_path) == OK:
+			return ImageTexture.create_from_image(img)
+	return null
+
+
+func _build_painted_cliff_column(dark_tex: Texture2D, canyon_tex: Texture2D) -> void:
+	var holder := Node2D.new()
+	holder.name = "PaintedCliffColumn"
+	holder.z_index = -10
+	add_child(holder)
+
+	var feather_shader := Shader.new()
+	feather_shader.code = """
+shader_type canvas_item;
+
+uniform float bottom_fade : hint_range(0.0, 0.35) = 0.17;
+uniform float wave_seed : hint_range(0.0, 100.0) = 0.0;
+
+void fragment() {
+	vec4 col = COLOR;
+	if (bottom_fade > 0.001) {
+		float wave = sin(UV.x * 15.0 + wave_seed) * 0.024 + sin(UV.x * 34.0 - wave_seed * 1.4) * 0.011;
+		float edge_start = 1.0 - bottom_fade + wave;
+		float edge_end = 0.985 + wave * 0.35;
+		col.a *= 1.0 - smoothstep(edge_start, edge_end, UV.y);
+	}
+	COLOR = col;
+}
+"""
+
+	var total_span: float = maxf(1.0, START_FLOOR_Y - summit_y)
+	var seg_h: float = 1040.0
+	var overlap: float = 185.0
+	var step_h: float = seg_h - overlap
+	var cursor_bottom: float = START_FLOOR_Y + 48.0
+	var seg_idx: int = 0
+
+	while cursor_bottom > summit_y + 24.0:
+		var seg_top: float = cursor_bottom - seg_h
+		var actual_h: float = seg_h
+		var clipped_top: bool = false
+		if seg_top < summit_y:
+			seg_top = summit_y
+			actual_h = cursor_bottom - seg_top
+			clipped_top = true
+		if actual_h < 40.0:
+			break
+		var center_y: float = (cursor_bottom + seg_top) * 0.5
+		var height_frac: float = clampf((START_FLOOR_Y - center_y) / total_span, 0.0, 1.0)
+		var sec: Dictionary = get_section_for_y(center_y)
+		var biome_id: String = str(sec.get("biome", "")).to_lower()
+		var use_canyon: bool = (
+			biome_id == "canyon"
+			or biome_id == "honeycomb"
+			or biome_id == "foundry"
+			or biome_id == "volcano"
+		)
+		var tex: Texture2D = canyon_tex if (use_canyon and canyon_tex != null) else (dark_tex if dark_tex != null else canyon_tex)
+		if tex == null:
+			break
+
+		var tsz: Vector2 = tex.get_size()
+		var target_w: float = lerpf(780.0, 500.0, height_frac)
+		var sp := Sprite2D.new()
+		sp.texture = tex
+		sp.position = Vector2(0.0, center_y)
+		sp.flip_h = (seg_idx % 2 == 1)
+		if clipped_top and actual_h < seg_h:
+			# Crop cleanly from the bottom of the texture so top stops right at summit_y without squishing rock art
+			var keep_frac: float = clampf(actual_h / seg_h, 0.05, 1.0)
+			var crop_h: float = tsz.y * keep_frac
+			sp.region_enabled = true
+			sp.region_rect = Rect2(0.0, tsz.y - crop_h, tsz.x, crop_h)
+			sp.scale = Vector2(target_w / maxf(1.0, tsz.x), actual_h / maxf(1.0, crop_h))
+		else:
+			sp.scale = Vector2(target_w / maxf(1.0, tsz.x), actual_h / maxf(1.0, tsz.y))
+
+		if seg_idx > 0:
+			var mat := ShaderMaterial.new()
+			mat.shader = feather_shader
+			var fade_ratio: float = clampf((overlap * 0.92) / seg_h, 0.08, 0.34)
+			mat.set_shader_parameter("bottom_fade", fade_ratio)
+			mat.set_shader_parameter("wave_seed", float(seg_idx) * 2.71)
+			sp.material = mat
+
+		# Subtle biome harmony tint while keeping rock slightly subdued so holds pop
+		var tint := Color(0.86, 0.85, 0.84, 1.0)
+		match biome_id:
+			"glacier":
+				tint = Color(0.76, 0.88, 0.96, 1.0)
+			"storm_spire", "gale_ridge":
+				tint = Color(0.76, 0.82, 0.90, 1.0)
+			"volcano", "foundry":
+				tint = Color(0.92, 0.78, 0.72, 1.0)
+			"astral", "chronos", "apex":
+				tint = Color(0.78, 0.76, 0.92, 1.0)
+			"aqueduct", "geyser":
+				tint = Color(0.76, 0.88, 0.88, 1.0)
+		sp.modulate = tint
+		holder.add_child(sp)
+
+		if clipped_top:
+			break
+		cursor_bottom -= step_h
+		seg_idx += 1

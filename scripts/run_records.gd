@@ -12,6 +12,10 @@ const HAT_CATALOG: Array[Dictionary] = [
 	{"id": "clown", "name": "Clown Nose & Wig", "unlock_hint": "10 Heavy Falls"},
 	{"id": "viking", "name": "Viking Helmet", "unlock_hint": "Reach 100 m PB"},
 	{"id": "crown", "name": "Summit Crown", "unlock_hint": "Reach the Summit"},
+	{"id": "diver", "name": "Diver Helmet", "unlock_hint": "Reach 230 m (Stage 11)"},
+	{"id": "icarus", "name": "Icarus Laurel", "unlock_hint": "Reach 315 m (Stage 14)"},
+	{"id": "astro", "name": "Astronaut Helmet", "unlock_hint": "Reach 405 m (Stage 17)"},
+	{"id": "apex_halo", "name": "Apex Halo", "unlock_hint": "Conquer the 466 m Summit"},
 ]
 
 var records_path: String = DEFAULT_RECORDS_PATH
@@ -159,6 +163,14 @@ func is_hat_unlocked(hat_id: String) -> bool:
 		"viking":
 			return best_height_meters >= 100.0
 		"crown":
+			return summit_clears >= 1
+		"diver":
+			return best_height_meters >= 230.0
+		"icarus":
+			return best_height_meters >= 315.0
+		"astro":
+			return best_height_meters >= 405.0
+		"apex_halo":
 			return summit_clears >= 1
 		_:
 			return false

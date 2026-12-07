@@ -1,7 +1,7 @@
 class_name BiomeRenderer
 extends Node2D
 
-## Renders distinct visual identities for 10 vertical tower biomes:
+## Renders distinct visual identities for 18 vertical tower biomes:
 ## cliff/backdrop color bands, parallax distant silhouettes, deterministic biome props,
 ## camera-windowed ambient weather particles, and foreground PB / RIP / Checkpoint markers.
 
@@ -16,6 +16,14 @@ const BIOME_ORDER: Array[String] = [
 	"sky_rails",
 	"storm_spire",
 	"summit",
+	"aqueduct",
+	"volcano",
+	"canopy",
+	"icarus",
+	"chronos",
+	"geyser",
+	"astral",
+	"apex",
 ]
 
 const BIOME_PALETTES: Dictionary = {
@@ -119,12 +127,107 @@ const BIOME_PALETTES: Dictionary = {
 		"prop_b": Color("fef08a"),
 		"particle": Color(1.0, 0.96, 0.68, 0.72),
 	},
+	"aqueduct": {
+		"sky_bottom": Color("0d2a38"),
+		"sky_top": Color("144254"),
+		"band": Color("164e63"),
+		"silhouette": Color("0c3040"),
+		"accent": Color("06b6d4"),
+		"prop_a": Color("155e75"),
+		"prop_b": Color("22d3ee"),
+		"particle": Color(0.55, 0.95, 1.0, 0.62),
+	},
+	"volcano": {
+		"sky_bottom": Color("2b1210"),
+		"sky_top": Color("451812"),
+		"band": Color("521b12"),
+		"silhouette": Color("2e100d"),
+		"accent": Color("f97316"),
+		"prop_a": Color("44403c"),
+		"prop_b": Color("fb923c"),
+		"particle": Color(1.0, 0.56, 0.16, 0.74),
+	},
+	"canopy": {
+		"sky_bottom": Color("0f291e"),
+		"sky_top": Color("19422b"),
+		"band": Color("1f4f32"),
+		"silhouette": Color("123021"),
+		"accent": Color("22c55e"),
+		"prop_a": Color("166534"),
+		"prop_b": Color("84cc16"),
+		"particle": Color(0.72, 0.96, 0.45, 0.56),
+	},
+	"icarus": {
+		"sky_bottom": Color("292338"),
+		"sky_top": Color("45374a"),
+		"band": Color("4f3e4f"),
+		"silhouette": Color("2d243b"),
+		"accent": Color("fbbf24"),
+		"prop_a": Color("d6d3d1"),
+		"prop_b": Color("fde68a"),
+		"particle": Color(1.0, 0.95, 0.72, 0.68),
+	},
+	"chronos": {
+		"sky_bottom": Color("180d33"),
+		"sky_top": Color("2b144d"),
+		"band": Color("341759"),
+		"silhouette": Color("1c0e38"),
+		"accent": Color("e879f9"),
+		"prop_a": Color("06b6d4"),
+		"prop_b": Color("f472b6"),
+		"particle": Color(0.92, 0.55, 1.0, 0.64),
+	},
+	"geyser": {
+		"sky_bottom": Color("102a36"),
+		"sky_top": Color("173d4c"),
+		"band": Color("194857"),
+		"silhouette": Color("112e3b"),
+		"accent": Color("2dd4bf"),
+		"prop_a": Color("334155"),
+		"prop_b": Color("5eead4"),
+		"particle": Color(0.68, 0.98, 0.92, 0.60),
+	},
+	"astral": {
+		"sky_bottom": Color("090b1f"),
+		"sky_top": Color("131238"),
+		"band": Color("171642"),
+		"silhouette": Color("0b0c24"),
+		"accent": Color("818cf8"),
+		"prop_a": Color("4338ca"),
+		"prop_b": Color("c4b5fd"),
+		"particle": Color(0.84, 0.80, 1.0, 0.72),
+	},
+	"apex": {
+		"sky_bottom": Color("1a153d"),
+		"sky_top": Color("332357"),
+		"band": Color("3d2963"),
+		"silhouette": Color("211947"),
+		"accent": Color("fde047"),
+		"prop_a": Color("34d399"),
+		"prop_b": Color("fef08a"),
+		"particle": Color(1.0, 0.96, 0.68, 0.80),
+	},
 }
 
 const MAX_RIP_MARKERS: int = 8
 const WEATHER_PARTICLE_COUNT: int = 64
 const WINDOW_HALF_W: float = 760.0
 const WINDOW_HALF_H: float = 520.0
+
+const ENV_FAR_BACKDROP_PATH: String = "res://assets/environment/layer0_far_backdrop.png"
+const ENV_MID_PATHS: Array[String] = [
+	"res://assets/environment/layer1_mid_tree_trunk.png",
+	"res://assets/environment/layer1_mid_branch.png",
+	"res://assets/environment/layer1_mid_cliff_outcrop.png",
+]
+const ENV_FG_PATHS: Array[String] = [
+	"res://assets/environment/layer3_fg_ferns.png",
+	"res://assets/environment/layer3_fg_overhang_branch.png",
+	"res://assets/environment/layer3_fg_hanging_vines.png",
+	"res://assets/environment/layer3_fg_bush_corner.png",
+	"res://assets/environment/layer3_fg_root_ledge.png",
+	"res://assets/environment/layer3_fg_mushroom_stump.png",
+]
 
 
 class _WeatherOverlay extends Node2D:
@@ -133,6 +236,15 @@ class _WeatherOverlay extends Node2D:
 	func _draw() -> void:
 		if owner_renderer != null:
 			owner_renderer._draw_weather_overlay(self)
+
+
+class _MultiplaneLayer extends Node2D:
+	var owner_renderer: BiomeRenderer = null
+	var layer_kind: int = 0 # 0 = far, 1 = mid, 3 = foreground
+
+	func _draw() -> void:
+		if owner_renderer != null:
+			owner_renderer._draw_multiplane_layer(self, layer_kind)
 
 
 var _sections: Array[Dictionary] = []
@@ -154,10 +266,21 @@ var _checkpoint_active: bool = false
 
 var _particles: Array[Dictionary] = []
 var _weather_overlay: _WeatherOverlay = null
+var _far_layer: _MultiplaneLayer = null
+var _mid_layer: _MultiplaneLayer = null
+var _fg_layer: _MultiplaneLayer = null
+
+var _tex_far_backdrop: Texture2D = null
+var _tex_mid_props: Array[Texture2D] = []
+var _tex_fg_props: Array[Texture2D] = []
+var _mid_placements: Array[Dictionary] = []
+var _fg_placements: Array[Dictionary] = []
 
 
 func _ready() -> void:
 	z_index = -12
+	_load_multiplane_textures()
+	_ensure_multiplane_layers()
 	_ensure_weather_overlay()
 
 
@@ -168,6 +291,8 @@ func setup(
 	pixels_per_meter: float
 ) -> void:
 	z_index = -12
+	_load_multiplane_textures()
+	_ensure_multiplane_layers()
 	_ensure_weather_overlay()
 
 	_summit_y = summit_y
@@ -203,9 +328,9 @@ func setup(
 		_sections.append(entry)
 
 	_init_weather_particles()
+	_build_multiplane_placements()
 	queue_redraw()
-	if _weather_overlay != null:
-		_weather_overlay.queue_redraw()
+	_redraw_child_layers()
 
 
 func update_parallax(camera_pos: Vector2, delta: float) -> void:
@@ -226,8 +351,7 @@ func update_parallax(camera_pos: Vector2, delta: float) -> void:
 
 	_update_weather_particles(dt)
 	queue_redraw()
-	if _weather_overlay != null:
-		_weather_overlay.queue_redraw()
+	_redraw_child_layers()
 
 
 func set_markers(
@@ -255,13 +379,224 @@ func _ensure_weather_overlay() -> void:
 	if existing is _WeatherOverlay:
 		_weather_overlay = existing as _WeatherOverlay
 		_weather_overlay.owner_renderer = self
+		_weather_overlay.z_as_relative = false
 		_weather_overlay.z_index = 20
 		return
 	_weather_overlay = _WeatherOverlay.new()
 	_weather_overlay.name = "WeatherOverlay"
+	_weather_overlay.z_as_relative = false
 	_weather_overlay.z_index = 20
 	_weather_overlay.owner_renderer = self
 	add_child(_weather_overlay)
+
+
+func _ensure_multiplane_layers() -> void:
+	if _far_layer == null or not is_instance_valid(_far_layer):
+		_far_layer = _MultiplaneLayer.new()
+		_far_layer.name = "FarMultiplaneLayer"
+		_far_layer.z_as_relative = false
+		_far_layer.z_index = -24
+		_far_layer.layer_kind = 0
+		_far_layer.owner_renderer = self
+		add_child(_far_layer)
+	if _mid_layer == null or not is_instance_valid(_mid_layer):
+		_mid_layer = _MultiplaneLayer.new()
+		_mid_layer.name = "MidMultiplaneLayer"
+		_mid_layer.z_as_relative = false
+		_mid_layer.z_index = -15
+		_mid_layer.layer_kind = 1
+		_mid_layer.owner_renderer = self
+		add_child(_mid_layer)
+	if _fg_layer == null or not is_instance_valid(_fg_layer):
+		_fg_layer = _MultiplaneLayer.new()
+		_fg_layer.name = "ForegroundMultiplaneLayer"
+		_fg_layer.z_as_relative = false
+		_fg_layer.z_index = 15
+		_fg_layer.layer_kind = 3
+		_fg_layer.owner_renderer = self
+		add_child(_fg_layer)
+
+
+func _redraw_child_layers() -> void:
+	if _far_layer != null:
+		_far_layer.queue_redraw()
+	if _mid_layer != null:
+		_mid_layer.queue_redraw()
+	if _fg_layer != null:
+		_fg_layer.queue_redraw()
+	if _weather_overlay != null:
+		_weather_overlay.queue_redraw()
+
+
+func _load_multiplane_textures() -> void:
+	if _tex_far_backdrop == null:
+		_tex_far_backdrop = _load_env_texture(ENV_FAR_BACKDROP_PATH)
+	if _tex_mid_props.is_empty():
+		for path in ENV_MID_PATHS:
+			var t: Texture2D = _load_env_texture(path)
+			if t != null:
+				_tex_mid_props.append(t)
+	if _tex_fg_props.is_empty():
+		for path in ENV_FG_PATHS:
+			var t: Texture2D = _load_env_texture(path)
+			if t != null:
+				_tex_fg_props.append(t)
+
+
+func _load_env_texture(res_path: String) -> Texture2D:
+	if ResourceLoader.exists(res_path):
+		var res: Resource = load(res_path)
+		if res is Texture2D:
+			return res as Texture2D
+	var abs_path: String = ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_path):
+		var img := Image.new()
+		if img.load(abs_path) == OK:
+			return ImageTexture.create_from_image(img)
+	return null
+
+
+func _build_multiplane_placements() -> void:
+	_mid_placements.clear()
+	_fg_placements.clear()
+	if _sections.is_empty():
+		return
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42077
+
+	# Deterministic Midground props (Layer 1: tree trunks, mossy branches, cliff outcrops behind cliff flanks)
+	if not _tex_mid_props.is_empty():
+		var cursor_y: float = _start_floor_y - 120.0
+		var idx: int = 0
+		while cursor_y > _summit_y - 200.0:
+			var side: float = -1.0 if (idx % 2 == 0) else 1.0
+			var tex_idx: int = idx % _tex_mid_props.size()
+			var half_w: float = _cliff_half_width_at_y(cursor_y)
+			var base_x: float = side * (half_w + rng.randf_range(55.0, 210.0))
+			var target_h: float = 520.0 if tex_idx == 0 else (180.0 if tex_idx == 1 else 310.0)
+			target_h *= rng.randf_range(0.85, 1.18)
+			_mid_placements.append({
+				"tex_idx": tex_idx,
+				"pos": Vector2(base_x, cursor_y),
+				"target_h": target_h,
+				"flip_h": (side > 0.0) if tex_idx == 1 else (rng.randf() < 0.5),
+				"parallax": rng.randf_range(0.56, 0.72),
+				"sway_seed": rng.randf_range(0.0, TAU),
+			})
+			cursor_y -= rng.randf_range(310.0, 440.0)
+			idx += 1
+
+	# Deterministic Foreground Disney Multiplane framing cutouts (Layer 3: IN FRONT of cliff & climber at screen edges)
+	if not _tex_fg_props.is_empty():
+		var fg_y: float = _start_floor_y - 60.0
+		var fg_idx: int = 0
+		while fg_y > _summit_y - 120.0:
+			var side: float = -1.0 if (fg_idx % 2 == 0) else 1.0
+			var tex_idx: int = fg_idx % _tex_fg_props.size()
+			# Keep central climbing lane (+/- 410 px) completely unobstructed!
+			var edge_x: float = side * rng.randf_range(475.0, 585.0)
+			var target_h: float = 290.0
+			var flip_h: bool = side > 0.0
+			match tex_idx:
+				0: # Ferns
+					target_h = rng.randf_range(240.0, 310.0)
+					flip_h = side > 0.0
+				1: # Overhanging branch (jutting inward from left/right edge)
+					target_h = rng.randf_range(260.0, 340.0)
+					flip_h = side > 0.0
+				2: # Hanging ivy vines
+					target_h = rng.randf_range(250.0, 330.0)
+					flip_h = rng.randf() < 0.5
+				3: # Corner leaf bush
+					target_h = rng.randf_range(240.0, 310.0)
+					flip_h = side > 0.0
+				4: # Root rock ledge (flat side hugs outer screen border)
+					target_h = rng.randf_range(270.0, 350.0)
+					flip_h = side < 0.0
+				5: # Mossy mushroom stump
+					target_h = rng.randf_range(175.0, 235.0)
+					flip_h = rng.randf() < 0.5
+			_fg_placements.append({
+				"tex_idx": tex_idx,
+				"pos": Vector2(edge_x, fg_y),
+				"target_h": target_h,
+				"flip_h": flip_h,
+				"parallax": rng.randf_range(1.18, 1.28),
+				"sway_amp": 5.0 if tex_idx <= 2 else 1.8,
+				"sway_seed": rng.randf_range(0.0, TAU),
+			})
+			fg_y -= rng.randf_range(260.0, 370.0)
+			fg_idx += 1
+
+
+func _draw_multiplane_layer(canvas: CanvasItem, layer_kind: int) -> void:
+	var cam: Vector2 = _camera_pos if _has_camera else Vector2(0.0, _start_floor_y - 180.0)
+	var cur_biome: String = _get_biome_at_y(cam.y)
+	var pal: Dictionary = _get_palette(cur_biome)
+
+	if layer_kind == 0:
+		if _tex_far_backdrop == null:
+			return
+		var tsz: Vector2 = _tex_far_backdrop.get_size()
+		if tsz.x <= 0.0 or tsz.y <= 0.0:
+			return
+		# Overscanned Disney far backdrop scrolling gently behind the tower
+		var draw_w: float = 1920.0
+		var draw_h: float = draw_w * (tsz.y / tsz.x)
+		var scroll_x: float = clampf(-cam.x * 0.10, -140.0, 140.0)
+		var height_frac: float = clampf((_start_floor_y - cam.y) / maxf(1.0, _start_floor_y - _summit_y), 0.0, 1.0)
+		var scroll_y: float = lerpf(85.0, -85.0, height_frac)
+		var center := Vector2(cam.x + scroll_x, cam.y + scroll_y)
+		var sky_tint: Color = (pal["sky_top"] as Color).lightened(0.32)
+		var tint: Color = Color.WHITE.lerp(sky_tint, 0.34)
+		canvas.draw_texture_rect(_tex_far_backdrop, Rect2(center - Vector2(draw_w, draw_h) * 0.5, Vector2(draw_w, draw_h)), false, tint)
+		return
+
+	if layer_kind == 1:
+		if _tex_mid_props.is_empty():
+			return
+		var mist_col: Color = (pal["sky_bottom"] as Color).lightened(0.28)
+		var mid_tint: Color = Color(0.90, 0.93, 0.95, 0.94).lerp(mist_col, 0.24)
+		for item in _mid_placements:
+			var base_pos: Vector2 = item["pos"] as Vector2
+			var p_scale: float = float(item["parallax"])
+			var draw_pos: Vector2 = cam + (base_pos - cam) * p_scale
+			if absf(draw_pos.y - cam.y) > WINDOW_HALF_H + 460.0:
+				continue
+			var tex: Texture2D = _tex_mid_props[int(item["tex_idx"])]
+			var tsz: Vector2 = tex.get_size()
+			var th: float = float(item["target_h"])
+			var tw: float = th * (tsz.x / maxf(1.0, tsz.y))
+			var sx: float = -1.0 if bool(item["flip_h"]) else 1.0
+			canvas.draw_set_transform(draw_pos, 0.0, Vector2(sx, 1.0))
+			canvas.draw_texture_rect(tex, Rect2(-Vector2(tw, th) * 0.5, Vector2(tw, th)), false, mid_tint)
+		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
+
+	if layer_kind == 3:
+		if _tex_fg_props.is_empty():
+			return
+		var fg_biome_tint: Color = (pal["band"] as Color).darkened(0.15)
+		var fg_tint: Color = Color(0.84, 0.86, 0.88, 0.94).lerp(fg_biome_tint, 0.16)
+		for item in _fg_placements:
+			var base_pos: Vector2 = item["pos"] as Vector2
+			var p_scale: float = float(item["parallax"])
+			var draw_pos: Vector2 = cam + (base_pos - cam) * p_scale
+			if absf(draw_pos.y - cam.y) > WINDOW_HALF_H + 420.0:
+				continue
+			var sway_seed: float = float(item["sway_seed"])
+			var sway_amp: float = float(item["sway_amp"])
+			var sway_x: float = sin(_time * 1.45 + sway_seed) * sway_amp
+			var sway_rot: float = sin(_time * 1.15 + sway_seed) * (0.018 if sway_amp > 2.5 else 0.005)
+			var tex: Texture2D = _tex_fg_props[int(item["tex_idx"])]
+			var tsz: Vector2 = tex.get_size()
+			var th: float = float(item["target_h"])
+			var tw: float = th * (tsz.x / maxf(1.0, tsz.y))
+			var sx: float = -1.0 if bool(item["flip_h"]) else 1.0
+			canvas.draw_set_transform(draw_pos + Vector2(sway_x, 0.0), sway_rot, Vector2(sx, 1.0))
+			canvas.draw_texture_rect(tex, Rect2(-Vector2(tw, th) * 0.5, Vector2(tw, th)), false, fg_tint)
+		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _resolve_biome_id(raw_biome: String, sec_name: String, sec_idx: int) -> String:
@@ -286,6 +621,22 @@ func _resolve_biome_id(raw_biome: String, sec_name: String, sec_idx: int) -> Str
 		return "sky_rails"
 	if lname.find("storm") != -1 or lname.find("spire") != -1:
 		return "storm_spire"
+	if lname.find("apex") != -1:
+		return "apex"
+	if lname.find("astral") != -1 or lname.find("void") != -1:
+		return "astral"
+	if lname.find("geyser") != -1 or lname.find("abyssal") != -1:
+		return "geyser"
+	if lname.find("chronos") != -1 or lname.find("neon") != -1:
+		return "chronos"
+	if lname.find("icarus") != -1:
+		return "icarus"
+	if lname.find("canopy") != -1 or lname.find("twister") != -1:
+		return "canopy"
+	if lname.find("volcan") != -1 or lname.find("forge") != -1:
+		return "volcano"
+	if lname.find("aqueduct") != -1 or lname.find("flood") != -1:
+		return "aqueduct"
 	if lname.find("summit") != -1 or lname.find("finale") != -1:
 		return "summit"
 	if lname.find("base") != -1 or lname.find("camp") != -1:
@@ -354,6 +705,15 @@ func _generate_section_silhouettes(
 					profile = 0.2 + 0.8 * absf(sin(frac * PI * (5.0 + float(layer) * 2.0) + float(sec_idx)))
 				"honeycomb":
 					profile = 0.35 + 0.45 * (0.5 + 0.5 * cos(frac * TAU * 4.0 + float(layer)))
+				"aqueduct", "icarus":
+					var col_step: int = int(floor(frac * 9.0))
+					profile = 0.30 + 0.55 * float(posmod(col_step + layer, 2))
+				"volcano", "geyser":
+					profile = 0.25 + 0.75 * pow(absf(sin(frac * PI * 4.0 + float(layer))), 0.7)
+				"canopy":
+					profile = 0.40 + 0.50 * absf(sin(frac * PI * 7.0 + float(layer) * 0.9))
+				"chronos", "astral", "apex":
+					profile = 0.25 + 0.75 * absf(cos(frac * PI * 6.0 + float(layer) * 1.1))
 				_:
 					profile = 0.25 + 0.75 * rng.randf_range(0.25, 1.0)
 			pts.append(Vector2(x, base_y - peak_h * profile - float(layer) * 18.0))
@@ -526,6 +886,120 @@ func _generate_section_props(
 				"span_y": span * 0.65,
 			})
 
+		"aqueduct":
+			for i in range(6):
+				var side: float = -1.0 if (i % 2 == 0) else 1.0
+				var py: float = lerpf(y_bottom - 65.0, y_top + 75.0, float(i) / 5.5)
+				var edge_x: float = _cliff_half_width_at_y(py)
+				props.append({
+					"kind": "pipe_arch",
+					"pos": Vector2(side * (edge_x + rng.randf_range(50.0, 165.0)), py),
+					"width": rng.randf_range(110.0, 175.0),
+					"height": rng.randf_range(75.0, 120.0),
+				})
+
+		"volcano":
+			for i in range(7):
+				var side: float = -1.0 if (i % 2 == 0) else 1.0
+				var py: float = lerpf(y_bottom - 60.0, y_top + 60.0, float(i) / 6.5)
+				var edge_x: float = _cliff_half_width_at_y(py)
+				props.append({
+					"kind": "magma_vein",
+					"pos": Vector2(side * (edge_x + rng.randf_range(30.0, 170.0)), py),
+					"height": rng.randf_range(90.0, 165.0),
+					"phase": rng.randf_range(0.0, TAU),
+				})
+
+		"canopy":
+			for i in range(8):
+				var side: float = -1.0 if (i % 2 == 0) else 1.0
+				var py: float = lerpf(y_bottom - 50.0, y_top + 60.0, float(i) / 7.5)
+				var edge_x: float = _cliff_half_width_at_y(py)
+				props.append({
+					"kind": "bamboo",
+					"pos": Vector2(side * (edge_x + rng.randf_range(28.0, 160.0)), py),
+					"height": rng.randf_range(120.0, 210.0),
+					"tilt": rng.randf_range(-0.14, 0.14),
+				})
+
+		"icarus":
+			for i in range(7):
+				var side: float = -1.0 if (i % 2 == 0) else 1.0
+				var py: float = lerpf(y_bottom - 60.0, y_top + 70.0, float(i) / 6.5)
+				var edge_x: float = _cliff_half_width_at_y(py)
+				props.append({
+					"kind": "sky_column",
+					"pos": Vector2(side * (edge_x + rng.randf_range(35.0, 175.0)), py),
+					"width": rng.randf_range(26.0, 42.0),
+					"height": rng.randf_range(120.0, 200.0),
+				})
+
+		"chronos":
+			for i in range(6):
+				var side: float = -1.0 if (i % 2 == 0) else 1.0
+				var py: float = lerpf(y_bottom - 75.0, y_top + 85.0, float(i) / 5.5)
+				var edge_x: float = _cliff_half_width_at_y(py)
+				props.append({
+					"kind": "clock_ring",
+					"pos": Vector2(side * (edge_x + rng.randf_range(55.0, 175.0)), py),
+					"radius": rng.randf_range(44.0, 78.0),
+					"spin": rng.randf_range(0.5, 1.3) * side,
+					"phase": rng.randf_range(0.0, TAU),
+				})
+
+		"geyser":
+			for i in range(6):
+				var side: float = -1.0 if (i % 2 == 0) else 1.0
+				var py: float = lerpf(y_bottom - 70.0, y_top + 75.0, float(i) / 5.5)
+				var edge_x: float = _cliff_half_width_at_y(py)
+				props.append({
+					"kind": "geyser_rock",
+					"pos": Vector2(side * (edge_x + rng.randf_range(45.0, 180.0)), py),
+					"width": rng.randf_range(64.0, 110.0),
+					"phase": rng.randf_range(0.0, TAU),
+				})
+
+		"astral":
+			for i in range(24):
+				props.append({
+					"kind": "star",
+					"pos": Vector2(rng.randf_range(-900.0, 900.0), rng.randf_range(y_top + 20.0, y_bottom - 20.0)),
+					"size": rng.randf_range(1.6, 3.6),
+					"phase": rng.randf_range(0.0, TAU),
+				})
+			for p_idx in range(3):
+				var side: float = -1.0 if (p_idx % 2 == 0) else 1.0
+				var py: float = lerpf(y_bottom - 160.0, y_top + 180.0, float(p_idx) / 2.0)
+				props.append({
+					"kind": "planet",
+					"pos": Vector2(side * rng.randf_range(430.0, 620.0), py),
+					"radius": rng.randf_range(38.0, 64.0),
+					"tilt": rng.randf_range(-0.35, 0.35),
+				})
+
+		"apex":
+			for i in range(32):
+				props.append({
+					"kind": "star",
+					"pos": Vector2(rng.randf_range(-920.0, 920.0), rng.randf_range(y_top - 360.0, y_bottom - 30.0)),
+					"size": rng.randf_range(1.8, 4.0),
+					"phase": rng.randf_range(0.0, TAU),
+				})
+			for o_idx in range(4):
+				var side: float = -1.0 if (o_idx % 2 == 0) else 1.0
+				var py: float = lerpf(y_bottom - 120.0, y_top + 140.0, float(o_idx) / 3.0)
+				var edge_x: float = _cliff_half_width_at_y(py)
+				props.append({
+					"kind": "obelisk",
+					"pos": Vector2(side * (edge_x + rng.randf_range(55.0, 155.0)), py),
+					"height": rng.randf_range(115.0, 180.0),
+				})
+			props.append({
+				"kind": "aurora",
+				"pos": Vector2(0.0, y_top + span * 0.25),
+				"span_y": span * 0.65,
+			})
+
 	return props
 
 
@@ -599,6 +1073,22 @@ func _particle_velocity(biome_id: String, pseed: float, spd: float) -> Vector2:
 			return Vector2(-110.0 * spd, 420.0 * spd)
 		"summit":
 			return Vector2(cos(_time * 1.1 + pseed) * 22.0, -18.0 * spd)
+		"aqueduct":
+			return Vector2(sin(_time * 1.6 + pseed) * 22.0, -34.0 * spd)
+		"volcano":
+			return Vector2(sin(_time * 3.4 + pseed) * 38.0, -110.0 * spd)
+		"canopy":
+			return Vector2(cos(_time * 1.5 + pseed) * 44.0 + 18.0, 28.0 * spd)
+		"icarus":
+			return Vector2(sin(_time * 1.3 + pseed) * 28.0, -32.0 * spd)
+		"chronos":
+			return Vector2(115.0 * spd, sin(_time * 2.4 + pseed) * 20.0)
+		"geyser":
+			return Vector2(cos(_time * 2.0 + pseed) * 52.0, -88.0 * spd)
+		"astral":
+			return Vector2(cos(_time * 0.6 + pseed) * 14.0, sin(_time * 0.7 + pseed) * 14.0)
+		"apex":
+			return Vector2(cos(_time * 1.2 + pseed) * 26.0, -24.0 * spd)
 		_:
 			return Vector2(18.0, 28.0 * spd)
 
@@ -624,7 +1114,8 @@ func _draw() -> void:
 		var sil_col: Color = palette["silhouette"] as Color
 		var accent_col: Color = sec["accent_color"] as Color
 
-		# 1. Atmospheric biome backdrop band (smooth gradient quad)
+		# 1. Atmospheric biome backdrop band (subtle glaze when Disney Far Backdrop is active)
+		var band_alpha: float = 0.32 if _tex_far_backdrop != null else 0.72
 		var band_pts := PackedVector2Array([
 			Vector2(-1480.0, y_bottom),
 			Vector2(1480.0, y_bottom),
@@ -632,16 +1123,16 @@ func _draw() -> void:
 			Vector2(-1480.0, y_top),
 		])
 		var band_cols := PackedColorArray([
-			Color(sky_bot, 0.72),
-			Color(sky_bot, 0.72),
-			Color(sky_top, 0.72),
-			Color(sky_top, 0.72),
+			Color(sky_bot, band_alpha),
+			Color(sky_bot, band_alpha),
+			Color(sky_top, band_alpha),
+			Color(sky_top, band_alpha),
 		])
 		draw_polygon(band_pts, band_cols)
 
 		# Subtle colored biome horizon band across cliff flanks
 		var strip_rect := Rect2(Vector2(-1480.0, y_top), Vector2(2960.0, maxf(10.0, y_bottom - y_top)))
-		draw_rect(strip_rect, Color(band_col, 0.22), true)
+		draw_rect(strip_rect, Color(band_col, 0.14 if _tex_far_backdrop != null else 0.22), true)
 
 		# Biome transition glow divider at section bottom
 		if int(sec["index"]) > 0:
@@ -890,6 +1381,94 @@ func _draw_biome_prop(prop: Dictionary, col_a: Color, col_b: Color, accent: Colo
 				draw_polyline(ribbon, Color(ribbon_col, 0.22), 26.0, true)
 				draw_polyline(ribbon, Color(col_b, 0.28), 7.0, true)
 
+		"pipe_arch":
+			var w: float = float(prop["width"])
+			var h: float = float(prop["height"])
+			var arch_pts := PackedVector2Array()
+			for i in range(13):
+				var a: float = PI + (PI * float(i)) / 12.0
+				arch_pts.append(pos + Vector2(cos(a) * w * 0.5, sin(a) * h))
+			draw_polyline(arch_pts, col_a, 18.0, true)
+			draw_polyline(arch_pts, Color(col_b, 0.45), 5.0, true)
+
+		"magma_vein":
+			var h: float = float(prop["height"])
+			var phase: float = float(prop["phase"])
+			var glow: float = 0.60 + 0.40 * sin(_time * 3.8 + phase)
+			var pts := PackedVector2Array([
+				pos,
+				pos + Vector2(-14.0, -h * 0.35),
+				pos + Vector2(10.0, -h * 0.68),
+				pos + Vector2(-6.0, -h),
+			])
+			draw_polyline(pts, Color(col_b, 0.28 * glow), 10.0, true)
+			draw_polyline(pts, Color(1.0, 0.82, 0.35, 0.72 * glow), 3.0, true)
+
+		"bamboo":
+			var h: float = float(prop["height"])
+			var tilt: float = float(prop["tilt"])
+			var top := pos + Vector2(tilt * h, -h)
+			draw_line(pos, top, col_a, 8.0, true)
+			for seg in range(1, 5):
+				var p: Vector2 = pos.lerp(top, float(seg) / 5.0)
+				draw_line(p + Vector2(-6.0, 0.0), p + Vector2(6.0, 0.0), col_b, 2.5, true)
+				var side: float = 1.0 if seg % 2 == 0 else -1.0
+				draw_line(p, p + Vector2(side * 22.0, -8.0), col_b, 3.2, true)
+
+		"sky_column":
+			var w: float = float(prop["width"])
+			var h: float = float(prop["height"])
+			var body := Rect2(pos + Vector2(-w * 0.5, -h), Vector2(w, h))
+			draw_rect(body, Color(col_a, 0.46), true)
+			draw_rect(Rect2(pos + Vector2(-w * 0.68, -h - 8.0), Vector2(w * 1.36, 10.0)), Color(col_b, 0.75), true)
+			draw_line(pos + Vector2(0.0, -h), pos, Color(col_b, 0.35), 3.0, true)
+
+		"clock_ring":
+			var r: float = float(prop["radius"])
+			var spin: float = float(prop["spin"])
+			var phase: float = float(prop["phase"])
+			var rot: float = _time * spin + phase
+			draw_arc(pos, r, 0.0, TAU, 28, Color(col_a, 0.48), 3.0, true)
+			draw_arc(pos, r * 0.62, 0.0, TAU, 20, Color(col_b, 0.42), 2.0, true)
+			var hand1 := pos + Vector2(cos(rot), sin(rot)) * (r * 0.85)
+			var hand2 := pos + Vector2(cos(-rot * 1.6), sin(-rot * 1.6)) * (r * 0.55)
+			draw_line(pos, hand1, Color(col_b, 0.70), 2.6, true)
+			draw_line(pos, hand2, Color(col_a, 0.70), 2.2, true)
+
+		"geyser_rock":
+			var w: float = float(prop["width"])
+			var phase: float = float(prop["phase"])
+			var bob: float = sin(_time * 1.6 + phase) * 8.0
+			var c := pos + Vector2(0.0, bob)
+			var rock := PackedVector2Array([
+				c + Vector2(-w * 0.5, 0.0),
+				c + Vector2(w * 0.5, 0.0),
+				c + Vector2(w * 0.32, 34.0),
+				c + Vector2(-w * 0.25, 28.0),
+			])
+			draw_colored_polygon(rock, Color(col_a, 0.65))
+			draw_line(c + Vector2(-w * 0.42, -2.0), c + Vector2(w * 0.42, -2.0), Color(col_b, 0.55), 3.5, true)
+
+		"planet":
+			var r: float = float(prop["radius"])
+			var tilt: float = float(prop["tilt"])
+			draw_circle(pos, r, Color(col_a, 0.48))
+			draw_set_transform(pos, tilt, Vector2(1.0, 0.32))
+			draw_arc(Vector2.ZERO, r * 1.65, 0.0, TAU, 28, Color(col_b, 0.52), 4.0, true)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+		"obelisk":
+			var h: float = float(prop["height"])
+			var pts := PackedVector2Array([
+				pos + Vector2(-14.0, 0.0),
+				pos + Vector2(14.0, 0.0),
+				pos + Vector2(8.0, -h * 0.82),
+				pos + Vector2(0.0, -h),
+				pos + Vector2(-8.0, -h * 0.82),
+			])
+			draw_colored_polygon(pts, Color(col_a, 0.42))
+			draw_polyline(pts, Color(col_b, 0.75), 2.0, true)
+
 
 func _draw_lightning_bolt(origin: Vector2, span_y: float, intensity: float) -> void:
 	var pts := PackedVector2Array()
@@ -933,6 +1512,15 @@ func _draw_weather_overlay(canvas: CanvasItem) -> void:
 			"summit":
 				var pulse: float = 0.55 + 0.45 * sin(_time * 3.6 + pseed)
 				canvas.draw_circle(pos, sz * 0.65 * pulse, Color(col.r, col.g, col.b, col.a * pulse))
+			"aqueduct":
+				canvas.draw_arc(pos, sz * 0.85, 0.0, TAU, 12, col, 1.4, true)
+			"volcano", "apex":
+				var pulse_v: float = 0.55 + 0.45 * sin(_time * 4.2 + pseed)
+				canvas.draw_circle(pos, sz * 0.72 * pulse_v, col)
+			"chronos":
+				canvas.draw_line(pos, pos + Vector2(18.0, 0.0), col, 2.0, true)
+			"geyser":
+				canvas.draw_line(pos, pos + Vector2(4.0, -14.0), col, 1.8, true)
 			_:
 				canvas.draw_circle(pos, sz * 0.7, col)
 
