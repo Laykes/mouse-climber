@@ -95,6 +95,11 @@ func _sync_custom_sprite_scale(mult_x: float, mult_y: float) -> void:
 func _draw() -> void:
 	var custom_sprite := get_node_or_null("CustomSprite") as Sprite2D
 	if custom_sprite != null and custom_sprite.texture != null:
+		# Shape-accurate drop shadow behind the spring pad sprite
+		var tsz: Vector2 = custom_sprite.texture.get_size()
+		draw_set_transform(custom_sprite.position + Vector2(4.0, 7.0), custom_sprite.rotation, custom_sprite.scale)
+		draw_texture_rect(custom_sprite.texture, Rect2(-tsz * 0.5, tsz), false, Color(0.05, 0.03, 0.02, 0.38))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
 
 	var half_w: float = pad_size.x * 0.5

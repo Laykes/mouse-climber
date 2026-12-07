@@ -53,20 +53,23 @@ func _ready() -> void:
 
 func _init_styles() -> void:
 	_card_style = StyleBoxFlat.new()
-	_card_style.bg_color = Color(0.055, 0.082, 0.135, 0.86)
-	_card_style.border_color = Color(0.32, 0.45, 0.64, 0.48)
-	_card_style.set_border_width_all(1)
-	_card_style.set_corner_radius_all(10)
+	_card_style.bg_color = Color(0.145, 0.112, 0.090, 0.92)
+	_card_style.border_color = Color("140e0a")
+	_card_style.set_border_width_all(3)
+	_card_style.set_corner_radius_all(12)
+	_card_style.shadow_color = Color(0.04, 0.025, 0.015, 0.52)
+	_card_style.shadow_size = 2
+	_card_style.shadow_offset = Vector2(3.0, 4.0)
 
 	_pad_style = StyleBoxFlat.new()
-	_pad_style.bg_color = Color(0.032, 0.052, 0.092, 0.92)
-	_pad_style.border_color = Color(0.24, 0.34, 0.48, 0.55)
-	_pad_style.set_border_width_all(1)
-	_pad_style.set_corner_radius_all(7)
+	_pad_style.bg_color = Color(0.098, 0.075, 0.060, 0.94)
+	_pad_style.border_color = Color(0.42, 0.34, 0.25, 0.58)
+	_pad_style.set_border_width_all(2)
+	_pad_style.set_corner_radius_all(8)
 
 	_pill_style = StyleBoxFlat.new()
 	_pill_style.bg_color = Color("14b8a6")
-	_pill_style.set_corner_radius_all(5)
+	_pill_style.set_corner_radius_all(6)
 
 
 func feed_motion(hand: StringName, delta: Vector2) -> void:
@@ -171,14 +174,15 @@ func _draw() -> void:
 	var card_rect := Rect2(Vector2.ZERO, card_size)
 	var panic_pulse: float = 0.5 + 0.5 * sin(_anim_time * 18.0)
 
-	# Outer sleek translucent card
+	# Outer comic adventure card with thick ink border
 	if _panic_active:
 		_card_style.border_color = WARN_COLOR.lerp(WARN_BRIGHT, panic_pulse)
-		_card_style.set_border_width_all(2)
+		_card_style.set_border_width_all(3)
 	else:
-		_card_style.border_color = Color(0.32, 0.45, 0.64, 0.52)
-		_card_style.set_border_width_all(1)
+		_card_style.border_color = Color("140e0a")
+		_card_style.set_border_width_all(3)
 	draw_style_box(_card_style, card_rect)
+	draw_rect(card_rect.grow(-3.5), Color(0.86, 0.72, 0.48, 0.16), false, 1.2)
 
 	var font: Font = ThemeDB.fallback_font
 	_draw_header(card_size, font, panic_pulse)

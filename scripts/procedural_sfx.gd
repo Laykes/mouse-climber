@@ -8,44 +8,47 @@ const MIX_RATE: int = 22050
 
 
 static func create_grab_sound() -> AudioStreamWAV:
-	return _build_wav(0.085, func(t: float, duration: float) -> float:
-		var env: float = minf(t / 0.003, 1.0) * exp(-t * 42.0) * (1.0 - t / duration)
-		var body_phase: float = _sweep_phase(235.0, 92.0, t, duration)
-		var thump: float = sin(body_phase) * 0.62 + sin(body_phase * 2.0) * 0.14
-		var click: float = sin(TAU * 680.0 * t) * exp(-t * 130.0) * 0.45
-		var chalk_slap: float = _hash_noise(t * 22050.0 + 17.0) * exp(-t * 95.0) * 0.28
-		return _soft_clip((thump + click + chalk_slap) * env * 0.72)
+	# Warm meaty palm-on-rock slap + crisp dry chalk tap (low-pass smoothed for natural foley)
+	return _build_filtered_wav(0.095, 0.34, func(t: float, duration: float) -> float:
+		var env: float = minf(t / 0.0025, 1.0) * exp(-t * 36.0) * (1.0 - t / duration)
+		var sub_phase: float = _sweep_phase(195.0, 74.0, t, duration)
+		var meat_thump: float = sin(sub_phase) * 0.72 + sin(sub_phase * 2.0) * 0.16
+		var wood_knock: float = sin(TAU * 420.0 * t + sin(TAU * 180.0 * t) * 0.6) * exp(-t * 115.0) * 0.34
+		var chalk_slap: float = _hash_noise(t * 22050.0 + 17.0) * exp(-t * 78.0) * 0.42
+		return _soft_clip((meat_thump + wood_knock + chalk_slap) * env * 0.85)
 	)
 
 
 static func create_release_sound() -> AudioStreamWAV:
-	return _build_wav(0.070, func(t: float, duration: float) -> float:
-		var env: float = minf(t / 0.004, 1.0) * exp(-t * 40.0) * (1.0 - t / duration)
-		var phase: float = _sweep_phase(310.0, 145.0, t, duration)
-		var tone: float = sin(phase) * 0.58 + sin(phase * 1.5) * 0.16
-		var puff: float = _hash_noise(t * 22050.0 + 73.0) * exp(-t * 70.0) * 0.16
-		return _soft_clip((tone + puff) * env * 0.46)
+	# Soft chalky brush-off & fabric rustle
+	return _build_filtered_wav(0.078, 0.28, func(t: float, duration: float) -> float:
+		var env: float = minf(t / 0.005, 1.0) * exp(-t * 34.0) * (1.0 - t / duration)
+		var phase: float = _sweep_phase(240.0, 122.0, t, duration)
+		var body: float = sin(phase) * 0.48 + sin(phase * 1.5) * 0.14
+		var chalk_brush: float = _hash_noise(t * 22050.0 + 73.0) * exp(-t * 52.0) * 0.32
+		return _soft_clip((body + chalk_brush) * env * 0.56)
 	)
 
 
 static func create_slip_sound() -> AudioStreamWAV:
-	return _build_wav(0.14, func(t: float, duration: float) -> float:
+	return _build_filtered_wav(0.15, 0.30, func(t: float, duration: float) -> float:
 		var p: float = t / duration
-		var env: float = minf(t / 0.006, 1.0) * exp(-t * 20.0) * (1.0 - p * 0.85)
-		var phase: float = _sweep_phase(560.0, 155.0, t, duration)
-		var tone: float = sin(phase) * 0.52 + 0.32 * sin(phase * 1.49)
-		var scrape: float = _hash_noise(t * 14000.0 + 211.0) * (0.24 + 0.14 * sin(TAU * 48.0 * t))
-		return _soft_clip((tone + scrape) * env * 0.54)
+		var env: float = minf(t / 0.006, 1.0) * exp(-t * 18.0) * (1.0 - p * 0.85)
+		var phase: float = _sweep_phase(480.0, 140.0, t, duration)
+		var tone: float = sin(phase) * 0.46 + 0.26 * sin(phase * 1.49)
+		var scrape: float = _hash_noise(t * 14000.0 + 211.0) * (0.34 + 0.16 * sin(TAU * 44.0 * t))
+		return _soft_clip((tone + scrape) * env * 0.62)
 	)
 
 
 static func create_land_sound() -> AudioStreamWAV:
-	return _build_wav(0.145, func(t: float, duration: float) -> float:
-		var env: float = minf(t / 0.004, 1.0) * exp(-t * 22.0) * (1.0 - t / duration)
-		var sub_phase: float = _sweep_phase(148.0, 48.0, t, duration)
-		var thump: float = sin(sub_phase) * 0.78 + sin(sub_phase * 2.0) * 0.18
-		var grit: float = _hash_noise(t * 16000.0 + 331.0) * exp(-t * 58.0) * 0.25
-		return _soft_clip((thump + grit) * env * 0.68)
+	# Grounded weighty sneaker thud + loose gravel grit
+	return _build_filtered_wav(0.16, 0.26, func(t: float, duration: float) -> float:
+		var env: float = minf(t / 0.003, 1.0) * exp(-t * 19.0) * (1.0 - t / duration)
+		var sub_phase: float = _sweep_phase(135.0, 42.0, t, duration)
+		var thump: float = sin(sub_phase) * 0.88 + sin(sub_phase * 2.0) * 0.20
+		var grit: float = _hash_noise(t * 16000.0 + 331.0) * exp(-t * 48.0) * 0.38
+		return _soft_clip((thump + grit) * env * 0.78)
 	)
 
 
@@ -95,16 +98,16 @@ static func create_dyno_sound() -> AudioStreamWAV:
 
 
 static func create_crumble_sound() -> AudioStreamWAV:
-	return _build_wav(0.22, func(t: float, duration: float) -> float:
-		var env: float = minf(t / 0.005, 1.0) * exp(-t * 13.0) * (1.0 - t / duration)
-		var rumble: float = sin(_sweep_phase(128.0, 42.0, t, duration)) * 0.58
-		var crack_pulse: float = exp(-fmod(t, 0.038) * 95.0)
+	return _build_filtered_wav(0.24, 0.32, func(t: float, duration: float) -> float:
+		var env: float = minf(t / 0.004, 1.0) * exp(-t * 11.5) * (1.0 - t / duration)
+		var rumble: float = sin(_sweep_phase(118.0, 38.0, t, duration)) * 0.64
+		var crack_pulse: float = exp(-fmod(t, 0.036) * 85.0)
 		var grit: float = (
-			sin(TAU * 713.0 * t + sin(TAU * 231.0 * t) * 3.4) * 0.28
-			+ sin(TAU * 1249.0 * t) * crack_pulse * 0.34
-			+ _hash_noise(t * 20000.0 + 521.0) * (0.28 + 0.30 * crack_pulse)
+			sin(TAU * 620.0 * t + sin(TAU * 210.0 * t) * 3.1) * 0.24
+			+ sin(TAU * 1080.0 * t) * crack_pulse * 0.32
+			+ _hash_noise(t * 20000.0 + 521.0) * (0.34 + 0.36 * crack_pulse)
 		)
-		return _soft_clip((rumble + grit) * env * 0.65)
+		return _soft_clip((rumble + grit) * env * 0.72)
 	)
 
 
@@ -500,6 +503,27 @@ static func _hash_noise(n: float) -> float:
 
 static func _soft_clip(x: float) -> float:
 	return clampf(tanh(x), -1.0, 1.0)
+
+
+static func _build_filtered_wav(duration_sec: float, lp_alpha: float, sample_fn: Callable) -> AudioStreamWAV:
+	var sample_count: int = maxi(1, int(round(duration_sec * float(MIX_RATE))))
+	var data := PackedByteArray()
+	data.resize(sample_count * 2)
+	var lp: float = 0.0
+	var a: float = clampf(lp_alpha, 0.04, 1.0)
+	for i in range(sample_count):
+		var t: float = float(i) / float(MIX_RATE)
+		var raw: float = clampf(float(sample_fn.call(t, duration_sec)), -1.0, 1.0)
+		lp += a * (raw - lp)
+		var pcm: int = clampi(int(round(clampf(lp, -1.0, 1.0) * 32767.0)), -32768, 32767)
+		data.encode_s16(i * 2, pcm)
+
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = MIX_RATE
+	stream.stereo = false
+	stream.data = data
+	return stream
 
 
 static func _build_wav(duration_sec: float, sample_fn: Callable) -> AudioStreamWAV:

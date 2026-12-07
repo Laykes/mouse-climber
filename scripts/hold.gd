@@ -43,7 +43,9 @@ const HOLD_TEX_PATHS: Dictionary = {
 }
 
 static var _type_tex_cache: Dictionary = {}
+static var _highlight_shader: Shader = null
 var _uses_auto_type_sprite: bool = false
+var _highlight_mat: ShaderMaterial = null
 
 @export var hold_size: HoldSize = HoldSize.JUG
 @export var hold_type: HoldType = HoldType.NORMAL
@@ -101,6 +103,10 @@ var _respawn_remaining: float = 0.0
 var _shake_offset: Vector2 = Vector2.ZERO
 var _phase_active: bool = true
 var _phase_cycle: float = 0.0
+var _bounce_scale: float = 1.0
+var _bounce_vel: float = 0.0
+var _hover_scale: float = 1.0
+var _weight_dip_y: float = 0.0
 
 
 func _ready() -> void:
@@ -127,8 +133,34 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	var needs_redraw: bool = false
 	if not _hovered_by.is_empty() or not _grabbed_by.is_empty():
-		_pulse_time += delta * 5.0
+		_pulse_time += delta * 5.2
 		needs_redraw = true
+
+	# Tactile spring squash-and-stretch on grab/release + hover lift + weight dip
+	var dt: float = clampf(delta, 0.0, 0.05)
+	var target_hover: float = 1.07 if (not _hovered_by.is_empty() and _grabbed_by.is_empty()) else 1.0
+	if absf(_hover_scale - target_hover) > 0.002:
+		_hover_scale = lerpf(_hover_scale, target_hover, clampf(dt * 16.0, 0.0, 1.0))
+		needs_redraw = true
+	else:
+		_hover_scale = target_hover
+
+	var target_dip: float = 2.8 if not _grabbed_by.is_empty() else 0.0
+	if absf(_weight_dip_y - target_dip) > 0.02:
+		_weight_dip_y = lerpf(_weight_dip_y, target_dip, clampf(dt * 18.0, 0.0, 1.0))
+		needs_redraw = true
+	else:
+		_weight_dip_y = target_dip
+
+	if absf(_bounce_scale - 1.0) > 0.002 or absf(_bounce_vel) > 0.02:
+		var spring_acc: float = (1.0 - _bounce_scale) * 260.0 - _bounce_vel * 16.5
+		_bounce_vel += spring_acc * dt
+		_bounce_scale = clampf(_bounce_scale + _bounce_vel * dt, 0.72, 1.24)
+		needs_redraw = true
+	else:
+		_bounce_scale = 1.0
+		_bounce_vel = 0.0
+
 	if (
 		hold_type == HoldType.STICKY
 		or hold_type == HoldType.ORBIT
@@ -345,6 +377,10 @@ func reset_hold() -> void:
 	_crumble_elapsed = 0.0
 	_respawn_remaining = 0.0
 	_shake_offset = Vector2.ZERO
+	_bounce_scale = 1.0
+	_bounce_vel = 0.0
+	_hover_scale = 1.0
+	_weight_dip_y = 0.0
 	_move_time = 0.0
 	_anim_time = 0.0
 	cw_offset_y = 0.0
@@ -370,9 +406,11 @@ func set_hovered(hand: StringName, active: bool) -> void:
 	var idx: int = _hovered_by.find(hand)
 	if active and idx == -1:
 		_hovered_by.append(hand)
+		_sync_custom_sprite()
 		queue_redraw()
 	elif not active and idx != -1:
 		_hovered_by.remove_at(idx)
+		_sync_custom_sprite()
 		queue_redraw()
 
 
@@ -380,11 +418,17 @@ func set_grabbed(hand: StringName, active: bool) -> void:
 	var idx: int = _grabbed_by.find(hand)
 	if active and idx == -1:
 		_grabbed_by.append(hand)
+		_bounce_scale = 0.85
+		_bounce_vel = 4.6
 		if hold_type == HoldType.CRUMBLE and not _crumble_broken:
 			_crumble_triggered = true
+		_sync_custom_sprite()
 		queue_redraw()
 	elif not active and idx != -1:
 		_grabbed_by.remove_at(idx)
+		_bounce_scale = 1.06
+		_bounce_vel = -1.6
+		_sync_custom_sprite()
 		queue_redraw()
 
 
@@ -393,6 +437,7 @@ func clear_states() -> void:
 		return
 	_hovered_by.clear()
 	_grabbed_by.clear()
+	_sync_custom_sprite()
 	queue_redraw()
 
 
@@ -482,29 +527,102 @@ func _sync_custom_sprite() -> void:
 		if auto_tex != null:
 			sprite.texture = auto_tex
 			_uses_auto_type_sprite = true
+	var max_dim: float = 64.0
 	if sprite.texture != null:
 		var tsz: Vector2 = sprite.texture.get_size()
-		var max_dim: float = maxf(1.0, maxf(tsz.x, tsz.y))
+		max_dim = maxf(1.0, maxf(tsz.x, tsz.y))
 		var target_diameter: float = hold_radius * 2.28
 		var sc: float = target_diameter / max_dim
-		sprite.scale = Vector2(sc, sc)
+		# Volume-preserving squash & stretch on grab bounce
+		var sx: float = sc * _hover_scale * (1.0 / sqrt(maxf(0.5, _bounce_scale)))
+		var sy: float = sc * _hover_scale * _bounce_scale
+		sprite.scale = Vector2(sx, sy)
 	sprite.visible = can_be_grabbed()
-	sprite.position = _shake_offset
+	sprite.position = _shake_offset + Vector2(0.0, _weight_dip_y)
 	if hold_type == HoldType.ORBIT:
 		sprite.rotation = _move_time * orbit_speed + orbit_phase
 	else:
 		sprite.rotation = 0.0
+
 	var mod_col := Color.WHITE
-	if not _grabbed_by.is_empty():
-		mod_col = Color(1.16, 1.16, 1.16, 1.0)
-	elif not _hovered_by.is_empty():
-		mod_col = Color(1.10, 1.10, 1.10, 1.0)
+	if hold_type == HoldType.HOT:
+		var ember: float = 0.5 + 0.5 * sin(_anim_time * 8.0)
+		mod_col = Color(1.0 + ember * 0.14, 0.94 + ember * 0.06, 0.88, 1.0)
 	if hold_type == HoldType.PHASE and _phase_active:
 		var duty_p: float = clampf(phase_duty, 0.15, 0.90)
 		var time_left: float = maxf(0.0, (duty_p - _phase_cycle) * maxf(0.4, phase_period))
 		var flash: float = 1.0 if time_left > 0.45 else (0.35 + 0.65 * absf(sin(_anim_time * 24.0)))
 		mod_col.a = flash
 	sprite.modulate = mod_col
+
+	# Silhouette comic highlight outline shader on hover / grab (replaces debug circles)
+	var is_grabbed_now: bool = not _grabbed_by.is_empty()
+	var is_hovered_now: bool = not _hovered_by.is_empty()
+	if (is_grabbed_now or is_hovered_now) and sprite.texture != null:
+		_ensure_highlight_material(sprite)
+		var px_width: float = clampf(max_dim * 0.036, 2.0, 26.0)
+		if is_grabbed_now:
+			var grab_col: Color = _pick_hand_color(_grabbed_by[0])
+			if _grabbed_by.size() > 1:
+				grab_col = Color("fef08a")
+			_highlight_mat.set_shader_parameter("outline_color", Color(grab_col.r, grab_col.g, grab_col.b, 0.96))
+			_highlight_mat.set_shader_parameter("outline_width", px_width * 1.12)
+			_highlight_mat.set_shader_parameter("brightness", 1.14)
+		else:
+			var pulse: float = 0.72 + 0.28 * sin(_pulse_time)
+			var hover_col: Color = _pick_hand_color(_hovered_by[0]).lerp(Color("fef9c3"), 0.58)
+			_highlight_mat.set_shader_parameter("outline_color", Color(hover_col.r, hover_col.g, hover_col.b, 0.92 * pulse))
+			_highlight_mat.set_shader_parameter("outline_width", px_width * (0.85 + 0.22 * pulse))
+			_highlight_mat.set_shader_parameter("brightness", 1.08)
+	elif _highlight_mat != null and sprite.material == _highlight_mat:
+		_highlight_mat.set_shader_parameter("outline_width", 0.0)
+		_highlight_mat.set_shader_parameter("brightness", 1.0)
+
+
+func _ensure_highlight_material(sprite: Sprite2D) -> void:
+	if _highlight_shader == null:
+		_highlight_shader = Shader.new()
+		_highlight_shader.code = """
+shader_type canvas_item;
+
+uniform vec4 outline_color : source_color = vec4(1.0, 0.96, 0.75, 0.95);
+uniform float outline_width : hint_range(0.0, 32.0) = 0.0;
+uniform float brightness : hint_range(0.8, 1.5) = 1.0;
+
+varying vec4 v_modulate;
+
+void vertex() {
+	v_modulate = COLOR;
+}
+
+void fragment() {
+	vec4 tex = texture(TEXTURE, UV) * v_modulate;
+	if (outline_width > 0.01 && tex.a < 0.35) {
+		vec2 px = TEXTURE_PIXEL_SIZE * outline_width;
+		float a = 0.0;
+		a = max(a, texture(TEXTURE, UV + vec2(px.x, 0.0)).a);
+		a = max(a, texture(TEXTURE, UV + vec2(-px.x, 0.0)).a);
+		a = max(a, texture(TEXTURE, UV + vec2(0.0, px.y)).a);
+		a = max(a, texture(TEXTURE, UV + vec2(0.0, -px.y)).a);
+		a = max(a, texture(TEXTURE, UV + vec2(px.x, px.y) * 0.72).a);
+		a = max(a, texture(TEXTURE, UV + vec2(-px.x, px.y) * 0.72).a);
+		a = max(a, texture(TEXTURE, UV + vec2(px.x, -px.y) * 0.72).a);
+		a = max(a, texture(TEXTURE, UV + vec2(-px.x, -px.y) * 0.72).a);
+		if (a > 0.38) {
+			COLOR = vec4(outline_color.rgb, outline_color.a * smoothstep(0.38, 0.75, a) * v_modulate.a);
+		} else {
+			COLOR = tex;
+		}
+	} else {
+		COLOR = vec4(tex.rgb * brightness, tex.a);
+	}
+}
+"""
+	if _highlight_mat == null:
+		_highlight_mat = ShaderMaterial.new()
+		_highlight_mat.shader = _highlight_shader
+	if sprite.material != _highlight_mat:
+		sprite.material = _highlight_mat
 
 
 static func _get_hold_type_texture(htype: HoldType) -> Texture2D:
@@ -576,7 +694,32 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, hold_radius + 4.0, -PI * 0.5, -PI * 0.5 + TAU * fill_pct, 24, Color(base_color, 0.62), 2.6, true)
 		return
 
-	var off: Vector2 = _shake_offset
+	var off: Vector2 = _shake_offset + Vector2(0.0, _weight_dip_y)
+
+	if has_custom_art and custom_sprite.visible:
+		# Shape-accurate contact drop shadow grounding the hold onto the cliff wall
+		var shadow_alpha: float = 0.40 * custom_sprite.modulate.a
+		draw_circle(off + Vector2(3.0, 5.5), hold_radius * 0.92, Color(0.05, 0.03, 0.02, 0.22 * custom_sprite.modulate.a))
+		var tsz: Vector2 = custom_sprite.texture.get_size()
+		var shadow_pos: Vector2 = custom_sprite.position + Vector2(4.5, 7.5)
+		draw_set_transform(shadow_pos, custom_sprite.rotation, custom_sprite.scale)
+		draw_texture_rect(
+			custom_sprite.texture,
+			Rect2(-tsz * 0.5, tsz),
+			false,
+			Color(0.05, 0.03, 0.02, shadow_alpha)
+		)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+		# Subtle warm ambient glow behind HOT holds
+		if hold_type == HoldType.HOT:
+			var ember: float = 0.55 + 0.45 * sin(_anim_time * 8.5)
+			draw_circle(off, hold_radius * 1.28, Color(0.98, 0.36, 0.08, 0.18 * ember))
+		# Crisp countdown halo for PHASE holds so timing remains super readable
+		elif hold_type == HoldType.PHASE and _phase_active:
+			var duty_p: float = clampf(phase_duty, 0.15, 0.90)
+			var rem_pct: float = clampf(1.0 - (_phase_cycle / duty_p), 0.0, 1.0)
+			draw_arc(off, hold_radius + 6.0, -PI * 0.5, -PI * 0.5 + TAU * rem_pct, 24, Color(base_color.lightened(0.35), 0.82 * custom_sprite.modulate.a), 3.0, true)
 
 	if not has_custom_art:
 		var shadow_pts := PackedVector2Array()
@@ -726,16 +869,11 @@ func _draw() -> void:
 	# Crumble timer ring + expanding cracks (drawn over both custom & procedural sprites)
 	if hold_type == HoldType.CRUMBLE and _crumble_triggered:
 		var ratio: float = get_crumble_progress()
-		draw_line(off + Vector2(-hold_radius * 0.5, -hold_radius * 0.35), off + Vector2(hold_radius * 0.1, hold_radius * 0.45), Color("2b0907"), 2.4)
-		draw_line(off + Vector2(hold_radius * 0.45, -hold_radius * 0.3), off + Vector2(-hold_radius * 0.2, hold_radius * 0.38), Color("2b0907"), 2.2)
-		draw_arc(off, hold_radius + 8.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - ratio), 24, Color("f87171"), 3.2, true)
+		draw_arc(off, hold_radius + 8.5, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - ratio), 24, Color(0.08, 0.04, 0.03, 0.72), 5.4, true)
+		draw_arc(off, hold_radius + 8.5, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - ratio), 24, Color("f87171"), 3.0, true)
 
-	# Interactive hover / grab rings
-	if has_custom_art and not _hovered_by.is_empty() and _grabbed_by.is_empty():
-		var pulse: float = 0.72 + 0.28 * sin(_pulse_time)
-		draw_arc(off, hold_radius + 4.0, 0.0, TAU, 24, Color(1.0, 0.97, 0.75, pulse), 3.0, true)
-
-	if not _grabbed_by.is_empty():
+	# Interactive hover / grab rings only needed for procedural holds (custom art uses silhouette shader)
+	if not has_custom_art and not _grabbed_by.is_empty():
 		for i in _grabbed_by.size():
 			var ring_color: Color = _pick_hand_color(_grabbed_by[i])
 			var ring_r: float = hold_radius + 6.0 + float(i) * 5.0

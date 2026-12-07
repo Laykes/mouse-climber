@@ -65,6 +65,10 @@ var _hats_at_run_start: Array[String] = []
 @onready var _camera: Camera2D = $Camera2D
 @onready var _ui_sfx: AudioStreamPlayer = $UiSfxPlayer
 @onready var _event_sfx: AudioStreamPlayer = $EventSfxPlayer
+@onready var _ui_layer: CanvasLayer = $UI
+
+var _atmosphere: AtmosphereOverlay = null
+var _dyno_speedline_burst: float = 0.0
 
 # HUD nodes
 @onready var _hud: Control = $UI/HUD
@@ -133,6 +137,7 @@ var _sfx_wings: AudioStreamWAV
 
 func _ready() -> void:
 	_last_wall_ticks_usec = Time.get_ticks_usec()
+	_setup_visual_polish()
 	_init_audio()
 	_load_persistent_data()
 
@@ -264,6 +269,7 @@ func _process(delta: float) -> void:
 			_zone_banner.modulate.a = 1.0
 
 	_update_camera(real_dt)
+	_update_atmosphere(real_dt)
 	var biome_renderer: BiomeRenderer = _world.get_biome_renderer()
 	if biome_renderer != null:
 		biome_renderer.update_parallax(_camera.global_position, real_dt)
@@ -842,9 +848,10 @@ func _on_first_climb_action() -> void:
 
 
 func _on_climber_dyno_launched(_launch_vel: Vector2) -> void:
-	_camera_shake = maxf(_camera_shake, 3.8)
+	_camera_shake = maxf(_camera_shake, 4.2)
+	_dyno_speedline_burst = 0.85
 	_trigger_hit_stop(0.03)
-	_vfx_spawner.spawn_chalk_burst(_climber.global_position, Color("e2e8f0"), 10)
+	_vfx_spawner.spawn_chalk_burst(_climber.global_position, Color("f8efd9"), 11)
 
 
 func _on_spring_pad_bounced(climber_node: Climber, _launch_vel: Vector2) -> void:
@@ -924,6 +931,12 @@ func _on_climber_fall_progress_updated(is_falling: bool, current_drop_meters: fl
 
 func _on_climber_hand_grabbed_hold(hand: StringName, _hold: ClimbHold) -> void:
 	coop_tracker.note_grab(hand)
+	# Subtle tactile impact shake & micro-hitstop when catching a hold out of a fast jump/fall
+	var spd: float = _climber.velocity.length()
+	if not _climber.is_on_floor() and spd > 290.0:
+		_camera_shake = maxf(_camera_shake, clampf(spd * 0.008, 1.8, 4.0))
+		if spd > 460.0:
+			_trigger_hit_stop(0.022)
 
 
 func _on_climber_hand_released_hold(hand: StringName, _hold: ClimbHold, reason: String) -> void:
@@ -1431,14 +1444,62 @@ func _get_input_mode_tag(dmi: Node) -> String:
 	return "1-MOUSE"
 
 
-func _play_event_sfx(stream: AudioStreamWAV, volume_db: float = 0.0) -> void:
+func _play_event_sfx(stream: AudioStreamWAV, volume_db: float = 0.0, pitch_jitter: float = 0.05) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	if _event_sfx == null or stream == null:
 		return
 	_event_sfx.stream = stream
 	_event_sfx.volume_db = volume_db
+	_event_sfx.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.001 else 1.0
 	_event_sfx.play()
+
+
+func _setup_visual_polish() -> void:
+	# Apply cohesive hand-inked comic theme across HUD & all menu overlays
+	var comic_theme: Theme = ComicUITheme.build_theme()
+	if _ui_layer != null:
+		_ui_layer.layer = 10
+		for child in _ui_layer.get_children():
+			if child is Control:
+				(child as Control).theme = comic_theme
+	if _calibration_overlay is ColorRect:
+		(_calibration_overlay as ColorRect).color = Color(0.07, 0.05, 0.04, 0.76)
+	if _pause_menu is ColorRect:
+		(_pause_menu as ColorRect).color = Color(0.07, 0.05, 0.04, 0.74)
+	if _victory_overlay is ColorRect:
+		(_victory_overlay as ColorRect).color = Color(0.07, 0.05, 0.04, 0.78)
+
+	# Add atmospheric vignette, warm overhead light, paper grain & comic speedlines below HUD
+	_atmosphere = AtmosphereOverlay.new()
+	_atmosphere.name = "AtmosphereOverlay"
+	add_child(_atmosphere)
+
+
+func _update_atmosphere(delta: float) -> void:
+	if _atmosphere == null:
+		return
+	_dyno_speedline_burst = maxf(0.0, _dyno_speedline_burst - delta * 2.4)
+	var speedline_target: float = _dyno_speedline_burst
+	var speedline_col := Color(1.0, 0.96, 0.82, 1.0)
+	var tension_target: float = 0.0
+	var biome_accent := Color(1.0, 0.94, 0.80, 1.0)
+
+	if state == GameState.PLAYING:
+		var anchored_any: bool = _climber.is_hand_anchored(&"left") or _climber.is_hand_anchored(&"right")
+		if not anchored_any and _climber.velocity.y > 320.0:
+			var fall_lines: float = clampf((_climber.velocity.y - 320.0) / 520.0, 0.0, 1.0)
+			if fall_lines > speedline_target:
+				speedline_target = fall_lines
+				speedline_col = Color(1.0, 0.86, 0.72, 1.0)
+		var max_tension: float = maxf(_get_hand_tension(&"left"), _get_hand_tension(&"right"))
+		if max_tension > 0.55:
+			tension_target = clampf((max_tension - 0.55) / 0.45, 0.0, 1.0)
+		var sec: Dictionary = _world.get_section_for_y(_climber.global_position.y)
+		if sec.has("accent_color") and sec["accent_color"] is Color:
+			biome_accent = sec["accent_color"] as Color
+
+	_atmosphere.update_atmosphere(delta, speedline_target, tension_target, biome_accent, speedline_col)
 
 
 func _dmi() -> Node:

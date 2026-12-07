@@ -1115,7 +1115,8 @@ func _draw() -> void:
 		var accent_col: Color = sec["accent_color"] as Color
 
 		# 1. Atmospheric biome backdrop band (subtle glaze when Disney Far Backdrop is active)
-		var band_alpha: float = 0.32 if _tex_far_backdrop != null else 0.72
+		var has_painted_bg: bool = _tex_far_backdrop != null
+		var band_alpha: float = 0.24 if has_painted_bg else 0.72
 		var band_pts := PackedVector2Array([
 			Vector2(-1480.0, y_bottom),
 			Vector2(1480.0, y_bottom),
@@ -1132,10 +1133,10 @@ func _draw() -> void:
 
 		# Subtle colored biome horizon band across cliff flanks
 		var strip_rect := Rect2(Vector2(-1480.0, y_top), Vector2(2960.0, maxf(10.0, y_bottom - y_top)))
-		draw_rect(strip_rect, Color(band_col, 0.14 if _tex_far_backdrop != null else 0.22), true)
+		draw_rect(strip_rect, Color(band_col, 0.10 if has_painted_bg else 0.22), true)
 
-		# Biome transition glow divider at section bottom
-		if int(sec["index"]) > 0:
+		# Soft biome transition mist band at section bottom (avoid hard vector lines over painted backdrop)
+		if int(sec["index"]) > 0 and not has_painted_bg:
 			draw_line(
 				Vector2(-1200.0, y_bottom),
 				Vector2(1200.0, y_bottom),
@@ -1144,13 +1145,14 @@ func _draw() -> void:
 				true
 			)
 
-		# 2. Parallax distant silhouettes
+		# 2. Parallax distant silhouettes (softened when painted multiplane backdrop is active)
+		var sil_alpha_mul: float = 0.28 if has_painted_bg else 1.0
 		var silhouettes: Array = sec["silhouettes"] as Array
 		for sil_item in silhouettes:
 			var sil: Dictionary = sil_item as Dictionary
 			var base_pts: PackedVector2Array = sil["points"] as PackedVector2Array
 			var p_factor: float = float(sil["parallax"])
-			var alpha: float = float(sil["alpha"])
+			var alpha: float = float(sil["alpha"]) * sil_alpha_mul
 			var shift := Vector2(
 				-_camera_pos.x * p_factor,
 				(_camera_pos.y - (y_bottom + y_top) * 0.5) * p_factor * 0.35
@@ -1166,12 +1168,16 @@ func _draw() -> void:
 			draw_rect(strip_rect, Color(0.78, 0.86, 1.0, _lightning_flash * 0.16), true)
 			_draw_lightning_bolt(Vector2(_lightning_x, y_top + 20.0), y_bottom - y_top, _lightning_flash)
 
-		# 4. Deterministic procedural biome props
+		# 4. Deterministic procedural biome props (skip flat vector pines/tents when painted mid trees are active)
+		var has_painted_mid: bool = not _tex_mid_props.is_empty()
 		var props: Array = sec["props"] as Array
 		var prop_a: Color = palette["prop_a"] as Color
 		var prop_b: Color = palette["prop_b"] as Color
 		for prop_item in props:
 			var prop: Dictionary = prop_item as Dictionary
+			var pkind: String = str(prop.get("kind", ""))
+			if has_painted_mid and (pkind == "pine" or pkind == "tent"):
+				continue
 			_draw_biome_prop(prop, prop_a, prop_b, accent_col)
 
 
@@ -1526,29 +1532,41 @@ func _draw_weather_overlay(canvas: CanvasItem) -> void:
 
 	var font: Font = ThemeDB.fallback_font
 
-	# 2. Golden dashed PB Height Line when > 5.0m
+	# 2. Golden dashed PB Height Line when > 5.0m (illustrated comic parchment tag)
+	var ink_col := Color("1b1410")
 	if _pb_height_meters > 5.0:
 		var pb_y: float = _start_floor_y - _pb_height_meters * _pixels_per_meter
 		if not _has_camera or absf(pb_y - _camera_pos.y) <= WINDOW_HALF_H + 140.0:
 			var half_w: float = _cliff_half_width_at_y(pb_y) + 25.0
 			_draw_dashed_line(
 				canvas,
+				Vector2(-half_w, pb_y + 1.5),
+				Vector2(half_w, pb_y + 1.5),
+				Color(0.10, 0.07, 0.05, 0.55),
+				4.4,
+				16.0,
+				10.0
+			)
+			_draw_dashed_line(
+				canvas,
 				Vector2(-half_w, pb_y),
 				Vector2(half_w, pb_y),
-				Color(0.99, 0.84, 0.28, 0.85),
+				Color(0.99, 0.84, 0.28, 0.90),
 				2.6,
 				16.0,
 				10.0
 			)
 			var pb_text: String = "★ PB: %.1f m" % _pb_height_meters
 			var tag_pos := Vector2(half_w + 10.0, pb_y - 14.0)
-			var tag_rect := Rect2(tag_pos, Vector2(126.0, 26.0))
-			canvas.draw_rect(tag_rect, Color(0.14, 0.11, 0.04, 0.86), true)
-			canvas.draw_rect(tag_rect, Color("facc15"), false, 1.8)
+			var tag_rect := Rect2(tag_pos, Vector2(130.0, 28.0))
+			canvas.draw_rect(Rect2(tag_pos + Vector2(3.0, 4.0), tag_rect.size), Color(0.06, 0.04, 0.03, 0.45), true)
+			canvas.draw_rect(tag_rect, Color("2e2219"), true)
+			canvas.draw_rect(tag_rect, ink_col, false, 3.0)
+			canvas.draw_rect(tag_rect.grow(-2.0), Color("facc15"), false, 1.5)
 			if font != null:
 				canvas.draw_string(
 					font,
-					tag_pos + Vector2(8.0, 18.0),
+					tag_pos + Vector2(10.0, 19.0),
 					pb_text,
 					HORIZONTAL_ALIGNMENT_LEFT,
 					-1.0,
@@ -1566,17 +1584,21 @@ func _draw_weather_overlay(canvas: CanvasItem) -> void:
 		var drop_m: float = float(marker.get("drop_meters", marker.get("fall_meters", marker.get("meters", 0.0))))
 		var edge_x: float = _cliff_half_width_at_y(peak_y)
 		var pin_pos := Vector2(edge_x - 8.0, peak_y)
+		canvas.draw_line(pin_pos + Vector2(-18.0, 0.0), pin_pos + Vector2(12.0, 0.0), ink_col, 4.8, true)
 		canvas.draw_line(pin_pos + Vector2(-18.0, 0.0), pin_pos + Vector2(12.0, 0.0), Color("f87171"), 2.4, true)
-		canvas.draw_circle(pin_pos, 4.5, Color("ef4444"))
-		var box_pos := Vector2(edge_x + 14.0, peak_y - 12.0)
-		var box_rect := Rect2(box_pos, Vector2(96.0, 24.0))
-		canvas.draw_rect(box_rect, Color(0.18, 0.05, 0.06, 0.86), true)
-		canvas.draw_rect(box_rect, Color(0.97, 0.44, 0.44, 0.85), false, 1.5)
+		canvas.draw_circle(pin_pos, 6.0, ink_col)
+		canvas.draw_circle(pin_pos, 4.2, Color("ef4444"))
+		var box_pos := Vector2(edge_x + 14.0, peak_y - 13.0)
+		var box_rect := Rect2(box_pos, Vector2(100.0, 26.0))
+		canvas.draw_rect(Rect2(box_pos + Vector2(3.0, 4.0), box_rect.size), Color(0.06, 0.04, 0.03, 0.45), true)
+		canvas.draw_rect(box_rect, Color("381918"), true)
+		canvas.draw_rect(box_rect, ink_col, false, 2.8)
+		canvas.draw_rect(box_rect.grow(-2.0), Color(0.97, 0.44, 0.44, 0.85), false, 1.3)
 		if font != null:
 			var rip_text: String = "☠ -%.1fm" % absf(drop_m)
 			canvas.draw_string(
 				font,
-				box_pos + Vector2(7.0, 17.0),
+				box_pos + Vector2(8.0, 18.0),
 				rip_text,
 				HORIZONTAL_ALIGNMENT_LEFT,
 				-1.0,
@@ -1593,23 +1615,37 @@ func _draw_weather_overlay(canvas: CanvasItem) -> void:
 				canvas,
 				Vector2(-cp_half, _checkpoint_y),
 				Vector2(cp_half, _checkpoint_y),
-				Color(0.20, 0.90, 0.72, 0.42 * pulse),
-				2.0,
+				Color(0.20, 0.90, 0.72, 0.46 * pulse),
+				2.2,
 				12.0,
 				10.0
 			)
 			var flag_base := Vector2(-cp_half + 12.0, _checkpoint_y)
 			var pole_top := flag_base + Vector2(0.0, -48.0)
 			canvas.draw_circle(flag_base, 11.0 + pulse * 4.0, Color(0.18, 0.92, 0.74, 0.25 * pulse))
-			canvas.draw_line(flag_base, pole_top, Color("e2e8f0"), 3.2, true)
+			canvas.draw_line(flag_base, pole_top, ink_col, 6.0, true)
+			canvas.draw_line(flag_base, pole_top, Color("e2e8f0"), 3.0, true)
 			var pennant := PackedVector2Array([
 				pole_top,
 				pole_top + Vector2(36.0, 11.0),
 				pole_top + Vector2(0.0, 22.0),
 			])
-			canvas.draw_colored_polygon(pennant, Color(0.16, 0.88, 0.68, 0.92))
-			canvas.draw_circle(pole_top, 3.6, Color("a7f3d0"))
+			canvas.draw_colored_polygon(pennant, Color(0.16, 0.88, 0.68, 0.95))
+			var pen_border := PackedVector2Array(pennant)
+			pen_border.append(pennant[0])
+			canvas.draw_polyline(pen_border, ink_col, 2.4, true)
+			canvas.draw_circle(pole_top, 4.6, ink_col)
+			canvas.draw_circle(pole_top, 3.0, Color("a7f3d0"))
 			if font != null:
+				canvas.draw_string(
+					font,
+					flag_base + Vector2(13.0, -5.0),
+					"CHECKPOINT",
+					HORIZONTAL_ALIGNMENT_LEFT,
+					-1.0,
+					12,
+					ink_col
+				)
 				canvas.draw_string(
 					font,
 					flag_base + Vector2(12.0, -6.0),

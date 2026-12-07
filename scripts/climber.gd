@@ -45,6 +45,7 @@ const FACE_TEX_PATHS: Dictionary = {
 }
 
 const HAT_TEX_PATHS: Dictionary = {
+	"default": "res://assets/sprites/hires/hat_default.png",
 	"headband": "res://assets/sprites/hires/hat_headband.png",
 	"clown": "res://assets/sprites/hires/hat_clown.png",
 	"viking": "res://assets/sprites/hires/hat_viking.png",
@@ -167,6 +168,7 @@ var _left: Dictionary = {
 	"wing_peak_y": -48.0,
 	"paddle_glow": 0.0,
 	"burn_vfx_timer": 0.0,
+	"snap_pop": 0.0,
 }
 
 var _right: Dictionary = {
@@ -187,6 +189,7 @@ var _right: Dictionary = {
 	"wing_peak_y": -48.0,
 	"paddle_glow": 0.0,
 	"burn_vfx_timer": 0.0,
+	"snap_pop": 0.0,
 }
 
 @onready var _left_arm_line: Line2D = $LeftArmLine
@@ -205,6 +208,11 @@ var _face_textures: Dictionary = {}
 var _hat_textures: Dictionary = {}
 var _body_base_scale: Vector2 = Vector2.ONE
 var _body_base_pos: Vector2 = Vector2(0.0, -12.0)
+var _body_shadow_sprite: Sprite2D = null
+var _body_anim_mat: ShaderMaterial = null
+var _body_squash: float = 1.0
+var _body_squash_vel: float = 0.0
+var _leg_sway_smooth: float = 0.0
 var _left_elbow_local: Vector2 = Vector2(-52.0, -2.0)
 var _right_elbow_local: Vector2 = Vector2(52.0, -2.0)
 
@@ -470,6 +478,11 @@ func reset_to(spawn_pos: Vector2) -> void:
 	_right["paddle_glow"] = 0.0
 	_left["burn_vfx_timer"] = 0.0
 	_right["burn_vfx_timer"] = 0.0
+	_left["snap_pop"] = 0.0
+	_right["snap_pop"] = 0.0
+	_body_squash = 1.0
+	_body_squash_vel = 0.0
+	_leg_sway_smooth = 0.0
 
 	var dmi := _dmi()
 	if dmi != null:
@@ -494,6 +507,8 @@ func apply_external_launch(launch_vel: Vector2) -> void:
 	_slingshot_hold = null
 	_stop_ground_walk()
 	_dyno_airborne = true
+	_body_squash = 1.20
+	_body_squash_vel = -1.2
 	_air_peak_y = minf(_air_peak_y, global_position.y)
 	_play_sfx(_sfx_bounce, -2.0)
 	dyno_launched.emit(launch_vel)
@@ -528,6 +543,8 @@ func apply_knockback(impulse: Vector2, release_hands: bool = true) -> void:
 	_pull_history.clear()
 	_last_released_hold_vel = Vector2.ZERO
 	_dyno_airborne = true
+	_body_squash = 1.20
+	_body_squash_vel = -1.2
 	_air_peak_y = minf(_air_peak_y, global_position.y)
 	_sync_hand_world_positions()
 	_update_arm_lines()
@@ -909,6 +926,9 @@ func _physics_process(delta: float) -> void:
 				big_fall_landed.emit(drop_m)
 			else:
 				_walk_delay_timer = ground_walk_land_delay
+				if pre_impact_vy > 140.0:
+					_body_squash = clampf(1.0 - (pre_impact_vy / 1500.0), 0.78, 0.94)
+					_body_squash_vel = 2.4
 				if pre_impact_vy > 240.0:
 					_play_sfx(_sfx_land, -4.0)
 		_air_peak_y = global_position.y
@@ -938,6 +958,20 @@ func _physics_process(delta: float) -> void:
 			_trail_points.pop_front()
 	elif not _trail_points.is_empty():
 		_trail_points.pop_front()
+
+	# Step squash-and-stretch spring + leg pendulum smoothing
+	var phys_dt: float = clampf(delta, 0.0, 0.05)
+	var sq_acc: float = (1.0 - _body_squash) * 210.0 - _body_squash_vel * 15.0
+	_body_squash_vel += sq_acc * phys_dt
+	_body_squash = clampf(_body_squash + _body_squash_vel * phys_dt, 0.72, 1.30)
+	if absf(_body_squash - 1.0) < 0.002 and absf(_body_squash_vel) < 0.02:
+		_body_squash = 1.0
+		_body_squash_vel = 0.0
+
+	var target_leg_sway: float = clampf(-velocity.x * 0.00028 + external_wind_force.x * 0.00014, -0.11, 0.11)
+	_leg_sway_smooth = lerpf(_leg_sway_smooth, target_leg_sway, clampf(phys_dt * 10.0, 0.0, 1.0))
+	_left["snap_pop"] = maxf(0.0, float(_left["snap_pop"]) - phys_dt * 6.5)
+	_right["snap_pop"] = maxf(0.0, float(_right["snap_pop"]) - phys_dt * 6.5)
 
 	_update_scarf_physics(delta)
 	_sync_hand_world_positions()
@@ -1213,8 +1247,12 @@ func _anchor_hand(h: Dictionary, hold: ClimbHold) -> void:
 	h["ice_slip"] = 0.0
 	h["hot_timer"] = 0.0
 	h["just_anchored"] = true
+	h["snap_pop"] = 1.0
 	h["sticky_releasing"] = false
 	h["sticky_timer"] = 0.0
+	if not is_on_floor() and velocity.y > 120.0:
+		_body_squash = 1.12
+		_body_squash_vel = -0.9
 	_fall_scream_played = false
 	hold.set_grabbed(hand_name, true)
 	if hold.hold_type == ClimbHold.HoldType.SLINGSHOT:
@@ -1254,8 +1292,12 @@ func _anchor_hand_to_rope(h: Dictionary, rope: SwingRope) -> void:
 	h["ice_slip"] = 0.0
 	h["hot_timer"] = 0.0
 	h["just_anchored"] = true
+	h["snap_pop"] = 1.0
 	h["sticky_releasing"] = false
 	h["sticky_timer"] = 0.0
+	if not is_on_floor() and velocity.y > 120.0:
+		_body_squash = 1.12
+		_body_squash_vel = -0.9
 	_fall_scream_played = false
 	rope.set_grabbed(hand_name, true)
 	_play_sfx(_sfx_grab, -3.0)
@@ -1518,13 +1560,13 @@ func _draw() -> void:
 		var local_pt: Vector2 = to_local(_trail_points[i])
 		draw_circle(local_pt, 7.0 + pct * 8.0, Color(0.95, 0.92, 0.65, pct * 0.28))
 
-	# Subtle reach boundary rings when free-moving a hand
+	# Subtle chalk reach boundary arcs when free-moving a hand
 	if not bool(_left["anchored"]):
 		var ls := to_local(get_shoulder_world_position(&"left"))
-		draw_arc(ls, max_arm_reach, 0.0, TAU, 44, Color(LEFT_HAND_COLOR, 0.11), 1.4, true)
+		_draw_dashed_arc(ls, max_arm_reach, Color(LEFT_HAND_COLOR, 0.14), 1.5, 28)
 	if not bool(_right["anchored"]):
 		var rs := to_local(get_shoulder_world_position(&"right"))
-		draw_arc(rs, max_arm_reach, 0.0, TAU, 44, Color(RIGHT_HAND_COLOR, 0.11), 1.4, true)
+		_draw_dashed_arc(rs, max_arm_reach, Color(RIGHT_HAND_COLOR, 0.14), 1.5, 28)
 
 	var has_custom_body: bool = _body_sprite != null and _body_sprite.texture != null
 	if has_custom_body:
@@ -1984,8 +2026,10 @@ func _draw_hand(h: Dictionary, color: Color) -> void:
 		var elbow_pt: Vector2 = _left_elbow_local if hand_name == &"left" else _right_elbow_local
 		var forearm_vec: Vector2 = p - elbow_pt
 		var rot: float = forearm_vec.angle() + PI * 0.5 if forearm_vec.length_squared() > 4.0 else 0.0
-		var hover_bonus: float = 1.10 if (not anchored and h["hovered_hold"] != null) else 1.0
-		var base_size: float = 56.0 if anchored else (62.0 * hover_bonus)
+		var hover_bonus: float = 1.09 if (not anchored and h["hovered_hold"] != null) else 1.0
+		var snap_pop: float = float(h.get("snap_pop", 0.0))
+		var snap_mult: float = 1.0 + sin(snap_pop * PI) * 0.22 if snap_pop > 0.01 else 1.0
+		var base_size: float = (56.0 * snap_mult) if anchored else (62.0 * hover_bonus)
 		var tex_sz: Vector2 = hand_tex.get_size()
 		var aspect: float = tex_sz.x / maxf(1.0, tex_sz.y)
 		var draw_size := Vector2(base_size * aspect, base_size)
@@ -1995,16 +2039,23 @@ func _draw_hand(h: Dictionary, color: Color) -> void:
 		var burn_cd: float = float(h["burn_cooldown"])
 		if not anchored and burn_cd > 0.0:
 			tint = Color("fdba74")
-			draw_circle(p, 26.0, Color(0.98, 0.34, 0.10, 0.34))
-			draw_arc(p, 27.0, 0.0, TAU, 22, Color("fb923c"), 2.8, true)
-		elif anchored:
-			draw_arc(p, 26.0, 0.0, TAU, 22, Color(hand_color, 0.72), 2.4, true)
-		elif h["hovered_hold"] != null:
-			draw_arc(p, 27.0, 0.0, TAU, 22, Color(hand_color, 0.85), 2.6, true)
+			draw_circle(p, 25.0, Color(0.98, 0.34, 0.10, 0.32))
+			draw_arc(p, 26.0, 0.0, TAU, 22, Color("fb923c"), 2.4, true)
 
 		var p_glow: float = float(h["paddle_glow"])
 		if not anchored and p_glow > 0.05:
 			draw_arc(p, 24.0 + (1.0 - p_glow) * 16.0, 0.0, TAU, 20, Color(0.45, 0.94, 1.0, p_glow * 0.78), 2.5, true)
+
+		# Contact drop shadow under the comic fist/hand
+		var shadow_off := Vector2(3.0, 5.0) if anchored else Vector2(5.0, 7.5)
+		var shadow_alpha: float = 0.20 if anchored else 0.14
+		draw_set_transform(p + shadow_off, rot, Vector2.ONE)
+		draw_texture_rect(
+			hand_tex,
+			Rect2(Vector2(-draw_size.x * wrist_cx, -draw_size.y * grab_cy), draw_size),
+			false,
+			Color(0.05, 0.03, 0.02, shadow_alpha)
+		)
 
 		draw_set_transform(p, rot, Vector2.ONE)
 		draw_texture_rect(
@@ -2084,6 +2135,90 @@ func _load_custom_art_assets() -> void:
 			_body_base_pos = Vector2(0.0, 36.0 - target_h * 0.5)
 			_body_sprite.scale = _body_base_scale
 			_body_sprite.position = _body_base_pos
+		_ensure_body_anim_shader()
+		_ensure_body_shadow_sprite()
+
+
+func _ensure_body_shadow_sprite() -> void:
+	if _body_sprite == null:
+		return
+	var parent_node: Node = _body_sprite.get_parent()
+	if parent_node == null:
+		return
+	if _body_shadow_sprite == null or not is_instance_valid(_body_shadow_sprite):
+		_body_shadow_sprite = Sprite2D.new()
+		_body_shadow_sprite.name = "BodyShadowSprite"
+		_body_shadow_sprite.z_index = -1
+		_body_shadow_sprite.modulate = Color(0.05, 0.03, 0.02, 0.18)
+		parent_node.add_child(_body_shadow_sprite)
+		parent_node.move_child(_body_shadow_sprite, 0)
+	_body_shadow_sprite.texture = _body_sprite.texture
+	_body_shadow_sprite.material = _body_anim_mat
+
+
+func _ensure_body_anim_shader() -> void:
+	if _body_sprite == null:
+		return
+	if _body_anim_mat == null:
+		var shader := Shader.new()
+		shader.code = """
+shader_type canvas_item;
+
+uniform float time_sec = 0.0;
+uniform float leg_sway = 0.0;
+uniform float panic_amount = 0.0;
+uniform float walk_phase = 0.0;
+uniform float walk_amp = 0.0;
+uniform float swim_amount = 0.0;
+
+varying vec4 v_modulate;
+
+void vertex() {
+	v_modulate = COLOR;
+}
+
+void fragment() {
+	vec2 uv = UV;
+
+	// Subtle alive chest breathing in the torso band (0.34 .. 0.58)
+	float chest_mask = smoothstep(0.32, 0.44, uv.y) * (1.0 - smoothstep(0.50, 0.62, uv.y));
+	float breath = sin(time_sec * 3.1) * 0.014 * chest_mask;
+	uv.x = 0.5 + (uv.x - 0.5) * (1.0 - breath);
+
+	// Dynamic lower-body / legs animation below waist (0.62 .. 1.0)
+	float leg_mask = smoothstep(0.60, 0.72, uv.y);
+	if (leg_mask > 0.001) {
+		float leg_depth = clamp((uv.y - 0.60) / 0.40, 0.0, 1.0);
+		float side = uv.x < 0.5 ? -1.0 : 1.0;
+
+		// Smooth pendulum lag from horizontal velocity + wind
+		float sway_x = leg_sway * leg_depth * leg_depth;
+
+		// Ground walk stride alternating left/right legs
+		float walk_x = sin(walk_phase + (side > 0.0 ? 3.14159 : 0.0)) * 0.085 * walk_amp * leg_depth;
+		float walk_y = max(0.0, cos(walk_phase + (side > 0.0 ? 3.14159 : 0.0))) * 0.045 * walk_amp * leg_depth;
+
+		// Comedic rapid flailing kick during PANIC falling or underwater swimming
+		float kick_rate = panic_amount > 0.1 ? 26.0 : 12.0;
+		float kick_amp = max(panic_amount * 0.14, swim_amount * 0.09);
+		float kick_wave = sin(time_sec * kick_rate + (side > 0.0 ? 3.14159 : 0.0));
+		float kick_x = kick_wave * kick_amp * leg_depth;
+		float kick_y = abs(kick_wave) * kick_amp * 0.42 * leg_depth;
+
+		uv.x -= (sway_x + walk_x + kick_x) * leg_mask;
+		uv.y += (walk_y + kick_y) * leg_mask;
+	}
+
+	if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+		COLOR = vec4(0.0);
+	} else {
+		COLOR = texture(TEXTURE, uv) * v_modulate;
+	}
+}
+"""
+		_body_anim_mat = ShaderMaterial.new()
+		_body_anim_mat.shader = shader
+	_body_sprite.material = _body_anim_mat
 
 
 func _load_texture_safe(res_path: String) -> Texture2D:
@@ -2115,9 +2250,9 @@ func _sync_custom_body_transform(tilt: float) -> void:
 	var face_state: FaceState = _get_face_state()
 	var use_splat: bool = _splat_timer > 0.0
 	var is_walking_anim: bool = _walking_to_center and absf(velocity.x) > 15.0 and face_state != FaceState.PANIC and not use_splat
-	var walk_bob: float = -absf(sin(_walk_cycle)) * 2.5 if is_walking_anim else 0.0
-	var sx: float = 1.0
-	var sy: float = 1.0
+	var walk_bob: float = -absf(sin(_walk_cycle)) * 2.8 if is_walking_anim else 0.0
+	var sx: float = 1.0 / sqrt(maxf(0.5, _body_squash))
+	var sy: float = _body_squash
 	if use_splat:
 		var decay: float = clampf(_splat_timer / 0.95, 0.0, 1.0)
 		var wobble: float = decay * (0.76 + 0.24 * cos((1.0 - decay) * PI * 4.0))
@@ -2130,15 +2265,30 @@ func _sync_custom_body_transform(tilt: float) -> void:
 	_body_sprite.position = Vector2(0.0, feet_anchor_y + scaled_offset_y + walk_bob)
 	_body_sprite.rotation = 0.0 if use_splat else tilt * 0.55
 
+	if _body_shadow_sprite != null and is_instance_valid(_body_shadow_sprite):
+		_body_shadow_sprite.visible = _body_sprite.visible and _body_sprite.texture != null
+		_body_shadow_sprite.texture = _body_sprite.texture
+		_body_shadow_sprite.scale = _body_sprite.scale
+		_body_shadow_sprite.rotation = _body_sprite.rotation
+		_body_shadow_sprite.position = _body_sprite.position + Vector2(3.5, 5.5)
+
+	if _body_anim_mat != null:
+		_body_anim_mat.set_shader_parameter("time_sec", _anim_time)
+		_body_anim_mat.set_shader_parameter("leg_sway", 0.0 if use_splat else _leg_sway_smooth)
+		_body_anim_mat.set_shader_parameter("panic_amount", 1.0 if face_state == FaceState.PANIC else 0.0)
+		_body_anim_mat.set_shader_parameter("walk_phase", _walk_cycle)
+		_body_anim_mat.set_shader_parameter("walk_amp", 1.0 if is_walking_anim else 0.0)
+		_body_anim_mat.set_shader_parameter("swim_amount", 1.0 if _active_water_zone != null else 0.0)
+
 
 func _draw_custom_body_overlays(tilt: float) -> void:
 	var face_state: FaceState = _get_face_state()
 	var use_splat: bool = _splat_timer > 0.0
 	var is_walking_anim: bool = _walking_to_center and absf(velocity.x) > 15.0 and face_state != FaceState.PANIC and not use_splat
-	var walk_bob: float = -absf(sin(_walk_cycle)) * 2.5 if is_walking_anim else 0.0
+	var walk_bob: float = -absf(sin(_walk_cycle)) * 2.8 if is_walking_anim else 0.0
 
-	var sx: float = 1.0
-	var sy: float = 1.0
+	var sx: float = 1.0 / sqrt(maxf(0.5, _body_squash))
+	var sy: float = _body_squash
 	if use_splat:
 		var decay: float = clampf(_splat_timer / 0.95, 0.0, 1.0)
 		var wobble: float = decay * (0.76 + 0.24 * cos((1.0 - decay) * PI * 4.0))
@@ -2174,39 +2324,44 @@ func _draw_custom_body_overlays(tilt: float) -> void:
 		draw_arc(goggle_r, 4.0, 0.0, TAU, 14, Color("0e7490"), 1.6, true)
 		draw_line(goggle_l + Vector2(3.6, 0.0), goggle_r - Vector2(3.6, 0.0), Color("0e7490"), 1.8, true)
 
-	# Custom unlockable hat sprite on top of head (default yellow helmet is baked into BodySprite)
-	if _hat_id != "default" and _hat_textures.has(_hat_id):
-		var htex := _hat_textures[_hat_id] as Texture2D
+	# Modular hat sprite seated cleanly on the hatless climber head (including default hard hat)
+	var hat_key: String = _hat_id if _hat_textures.has(_hat_id) else "default"
+	if _hat_textures.has(hat_key):
+		var htex := _hat_textures[hat_key] as Texture2D
 		var hsz: Vector2 = htex.get_size()
-		var hat_w: float = 28.0
-		var hat_off := Vector2(0.0, -14.0)
-		match _hat_id:
+		var hat_w: float = 24.5
+		var hat_off := Vector2(-1.2, -7.8)
+		match hat_key:
+			"default":
+				hat_w = 24.5
+				hat_off = Vector2(-1.2, -7.8)
 			"headband":
-				hat_w = 26.0
-				hat_off = Vector2(-3.0, -10.0)
+				hat_w = 24.2
+				hat_off = Vector2(-2.3, -4.4)
 			"clown":
-				hat_w = 34.0
-				hat_off = Vector2(0.5, -13.0)
+				hat_w = 31.5
+				hat_off = Vector2(0.5, -7.8)
 			"viking":
-				hat_w = 32.0
-				hat_off = Vector2(-0.5, -14.5)
+				hat_w = 29.8
+				hat_off = Vector2(0.0, -8.5)
 			"crown":
-				hat_w = 25.0
-				hat_off = Vector2(0.0, -18.0)
+				hat_w = 22.0
+				hat_off = Vector2(0.0, -10.8)
 			"diver":
-				hat_w = 31.0
-				hat_off = Vector2(0.0, -3.0)
+				hat_w = 29.8
+				hat_off = Vector2(0.0, 0.4)
 			"icarus":
-				hat_w = 34.0
-				hat_off = Vector2(0.0, -12.5)
+				hat_w = 30.4
+				hat_off = Vector2(0.0, -9.8)
 			"astro":
-				hat_w = 32.5
-				hat_off = Vector2(0.0, -5.5)
+				hat_w = 31.4
+				hat_off = Vector2(0.0, -2.2)
 			"apex_halo":
-				hat_w = 27.0
-				hat_off = Vector2(0.0, -22.5 + sin(_anim_time * 4.0) * 2.0)
+				hat_w = 24.0
+				hat_off = Vector2(0.0, -14.2 + sin(_anim_time * 4.0) * 1.8)
 		var hat_h: float = hat_w * (hsz.y / maxf(1.0, hsz.x))
-		draw_set_transform(head_local + Vector2(hat_off.x * sx, hat_off.y * sy), 0.0 if use_splat else tilt * 0.55, Vector2(sx, sy))
+		var hat_rot: float = 0.0 if use_splat else tilt * 0.55
+		draw_set_transform(face_local + Vector2(hat_off.x * sx, hat_off.y * sy).rotated(hat_rot), hat_rot, Vector2(sx, sy))
 		draw_texture_rect(htex, Rect2(-Vector2(hat_w, hat_h) * 0.5, Vector2(hat_w, hat_h)), false)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -2231,36 +2386,55 @@ func _draw_muscle_arm(h: Dictionary, elbow_local: Vector2, is_left: bool) -> voi
 	var hand_local: Vector2 = to_local(h["world_pos"] as Vector2)
 	var tension: float = float(h["tension"])
 	var tint: Color = Color.WHITE.lerp(Color("fca5a5"), clampf(tension * 0.85, 0.0, 0.60))
+	var flex_bulge: float = 1.0 + tension * 0.08 + (0.06 if bool(h["anchored"]) else 0.0)
+	var shadow_col := Color(0.05, 0.03, 0.02, 0.16)
+	var shadow_off := Vector2(3.5, 5.5)
 
 	# Upper arm (colossal bulging bicep tucked cleanly into narrow tank-top shoulder)
 	var upper_vec: Vector2 = elbow_local - shoulder_visual
 	var upper_len: float = maxf(24.0, upper_vec.length())
 	var upper_dir: Vector2 = upper_vec / upper_len
-	var upper_start: Vector2 = shoulder_visual - upper_dir * 8.0
-	var upper_end: Vector2 = elbow_local + upper_dir * 10.0
+	var upper_start: Vector2 = shoulder_visual - upper_dir * 10.0
+	var upper_end: Vector2 = elbow_local + upper_dir * 12.0
 	var upper_mid: Vector2 = (upper_start + upper_end) * 0.5
 	var upper_ang: float = upper_vec.angle()
 	var upper_w: float = maxf(upper_start.distance_to(upper_end), 68.0)
-	var upper_h: float = clampf(upper_w * 0.58, 44.0, 56.0)
+	var upper_h: float = clampf(upper_w * 0.54, 44.0, 54.0) * flex_bulge
 	var upper_flip_y: float = -1.0 if is_left else 1.0
-	draw_set_transform(upper_mid, upper_ang, Vector2(1.0, upper_flip_y))
-	draw_texture_rect(_tex_arm_bicep, Rect2(-Vector2(upper_w, upper_h) * 0.5, Vector2(upper_w, upper_h)), false, tint)
 
 	# Forearm (flipped horizontally so bulky Popeye belly sits at elbow and tapers cleanly into wrist tape)
 	var fore_vec: Vector2 = hand_local - elbow_local
 	var fore_raw_len: float = maxf(24.0, fore_vec.length())
 	var fore_dir: Vector2 = fore_vec / fore_raw_len
 	var wrist_inset: float = 13.0 if bool(h["anchored"]) else 15.0
-	var fore_start: Vector2 = elbow_local - fore_dir * 10.0
+	var fore_start: Vector2 = elbow_local - fore_dir * 11.0
 	var fore_end: Vector2 = hand_local - fore_dir * wrist_inset
 	var fore_mid: Vector2 = (fore_start + fore_end) * 0.5
 	var fore_ang: float = fore_vec.angle()
 	var fore_w: float = maxf(fore_start.distance_to(fore_end), 58.0)
-	var fore_h: float = clampf(fore_w * 0.56, 38.0, 48.0)
+	var fore_h: float = clampf(fore_w * 0.53, 38.0, 47.0) * flex_bulge
 	var fore_flip_y: float = -1.0 if is_left else 1.0
+
+	# 1. Soft wall shadow behind both muscle segments
+	draw_set_transform(upper_mid + shadow_off, upper_ang, Vector2(1.0, upper_flip_y))
+	draw_texture_rect(_tex_arm_bicep, Rect2(-Vector2(upper_w, upper_h) * 0.5, Vector2(upper_w, upper_h)), false, shadow_col)
+	draw_set_transform(fore_mid + shadow_off, fore_ang, Vector2(-1.0, fore_flip_y))
+	draw_texture_rect(_tex_arm_forearm, Rect2(-Vector2(fore_w, fore_h) * 0.5, Vector2(fore_w, fore_h)), false, shadow_col)
+
+	# 2. Foreground hand-drawn muscle segments
+	draw_set_transform(upper_mid, upper_ang, Vector2(1.0, upper_flip_y))
+	draw_texture_rect(_tex_arm_bicep, Rect2(-Vector2(upper_w, upper_h) * 0.5, Vector2(upper_w, upper_h)), false, tint)
 	draw_set_transform(fore_mid, fore_ang, Vector2(-1.0, fore_flip_y))
 	draw_texture_rect(_tex_arm_forearm, Rect2(-Vector2(fore_w, fore_h) * 0.5, Vector2(fore_w, fore_h)), false, tint)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_dashed_arc(center: Vector2, radius: float, color: Color, width: float, dashes: int) -> void:
+	var step: float = TAU / float(maxi(4, dashes))
+	for i in range(dashes):
+		var a0: float = float(i) * step
+		var a1: float = a0 + step * 0.52
+		draw_arc(center, radius, a0, a1, 3, color, width, true)
 
 
 func _dmi() -> Node:
@@ -2273,11 +2447,12 @@ func _get_hand_dict(hand: StringName) -> Dictionary:
 	return _left if hand == &"left" else _right
 
 
-func _play_sfx(stream: AudioStreamWAV, volume_db: float = 0.0) -> void:
+func _play_sfx(stream: AudioStreamWAV, volume_db: float = 0.0, pitch_jitter: float = 0.06) -> void:
 	if _sfx_player == null or stream == null:
 		return
 	if DisplayServer.get_name() == "headless":
 		return
 	_sfx_player.stream = stream
 	_sfx_player.volume_db = volume_db
+	_sfx_player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter) if pitch_jitter > 0.001 else 1.0
 	_sfx_player.play()

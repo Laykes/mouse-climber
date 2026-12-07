@@ -136,7 +136,12 @@ func _draw() -> void:
 			true
 		)
 
-	if not has_custom_art:
+	if has_custom_art:
+		var tsz: Vector2 = custom_sprite.texture.get_size()
+		draw_set_transform(custom_sprite.position + Vector2(5.0, 8.0), custom_sprite.rotation, custom_sprite.scale)
+		draw_texture_rect(custom_sprite.texture, Rect2(-tsz * 0.5, tsz), false, Color(0.05, 0.03, 0.02, 0.38))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	else:
 		_draw_procedural_bell()
 
 	# Crisp label below bell

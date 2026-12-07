@@ -389,10 +389,10 @@ func _build_cliff_and_base() -> void:
 		rim.points = edge_pts
 		add_child(rim)
 
-	# Start ground platform
+	# Start ground platform (warm illustrated comic earth + mossy grass ledge with ink outlines)
 	var ground_visual := Polygon2D.new()
 	ground_visual.z_index = -5
-	ground_visual.color = Color("28313e")
+	ground_visual.color = Color("3a2d25")
 	ground_visual.polygon = PackedVector2Array([
 		Vector2(-950.0, START_FLOOR_Y),
 		Vector2(950.0, START_FLOOR_Y),
@@ -401,16 +401,52 @@ func _build_cliff_and_base() -> void:
 	])
 	add_child(ground_visual)
 
+	# Earth strata shadow band under the grass overhang
+	var ground_shadow := Polygon2D.new()
+	ground_shadow.z_index = -5
+	ground_shadow.color = Color(0.10, 0.07, 0.05, 0.48)
+	ground_shadow.polygon = PackedVector2Array([
+		Vector2(-950.0, START_FLOOR_Y + 12.0),
+		Vector2(950.0, START_FLOOR_Y + 12.0),
+		Vector2(950.0, START_FLOOR_Y + 30.0),
+		Vector2(-950.0, START_FLOOR_Y + 30.0),
+	])
+	add_child(ground_shadow)
+
+	# Scalloped mossy grass cap
+	var grass_pts := PackedVector2Array([Vector2(-950.0, START_FLOOR_Y), Vector2(950.0, START_FLOOR_Y)])
+	var gx: float = 950.0
+	while gx >= -950.0:
+		var drop: float = 13.0 + 4.5 * sin(gx * 0.055) + 2.5 * cos(gx * 0.13)
+		grass_pts.append(Vector2(gx, START_FLOOR_Y + drop))
+		gx -= 28.0
+	grass_pts.append(Vector2(-950.0, START_FLOOR_Y + 14.0))
+
 	var grass_strip := Polygon2D.new()
 	grass_strip.z_index = -4
-	grass_strip.color = Color("3a7d5c")
-	grass_strip.polygon = PackedVector2Array([
-		Vector2(-950.0, START_FLOOR_Y),
-		Vector2(950.0, START_FLOOR_Y),
-		Vector2(950.0, 14.0),
-		Vector2(-950.0, 14.0),
-	])
+	grass_strip.color = Color("4c7c48")
+	grass_strip.polygon = grass_pts
 	add_child(grass_strip)
+
+	var grass_hi := Line2D.new()
+	grass_hi.z_index = -4
+	grass_hi.width = 4.0
+	grass_hi.default_color = Color("7aa85c")
+	grass_hi.points = PackedVector2Array([
+		Vector2(-950.0, START_FLOOR_Y + 3.0),
+		Vector2(950.0, START_FLOOR_Y + 3.0),
+	])
+	add_child(grass_hi)
+
+	var grass_ink := Line2D.new()
+	grass_ink.z_index = -3
+	grass_ink.width = 3.6
+	grass_ink.default_color = Color("1c1410")
+	grass_ink.joint_mode = Line2D.LINE_JOINT_ROUND
+	var grass_ink_pts := PackedVector2Array(grass_pts)
+	grass_ink_pts.append(grass_pts[0])
+	grass_ink.points = grass_ink_pts
+	add_child(grass_ink)
 
 	var floor_body := StaticBody2D.new()
 	floor_body.name = "StartPlatform"
@@ -440,7 +476,7 @@ func _build_cliff_and_base() -> void:
 	# Summit platform (one-way from below so player smoothly climbs onto top)
 	var summit_cap := Polygon2D.new()
 	summit_cap.z_index = -4
-	summit_cap.color = Color("5c9e72")
+	summit_cap.color = Color("5c8d56")
 	summit_cap.polygon = PackedVector2Array([
 		Vector2(-200.0, summit_y),
 		Vector2(240.0, summit_y),
@@ -448,6 +484,19 @@ func _build_cliff_and_base() -> void:
 		Vector2(-200.0, summit_y + 18.0),
 	])
 	add_child(summit_cap)
+
+	var summit_ink := Line2D.new()
+	summit_ink.z_index = -3
+	summit_ink.width = 3.5
+	summit_ink.default_color = Color("1c1410")
+	summit_ink.points = PackedVector2Array([
+		Vector2(-200.0, summit_y),
+		Vector2(240.0, summit_y),
+		Vector2(240.0, summit_y + 18.0),
+		Vector2(-200.0, summit_y + 18.0),
+		Vector2(-200.0, summit_y),
+	])
+	add_child(summit_ink)
 
 	var summit_body := StaticBody2D.new()
 	summit_body.name = "SummitPlatform"
@@ -678,23 +727,43 @@ func _spawn_platform(plat: Dictionary, base_y: float, accent: Color) -> void:
 	var body := StaticBody2D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
+	var ink_col := Color("1b1410")
 
 	if kind == "SLOPE":
 		var local_pts: PackedVector2Array = plat["points"]
 		var world_pts := PackedVector2Array()
+		var shadow_pts := PackedVector2Array()
 		for p in local_pts:
-			world_pts.append(p + Vector2(0.0, base_y))
+			var wp: Vector2 = p + Vector2(0.0, base_y)
+			world_pts.append(wp)
+			shadow_pts.append(wp + Vector2(6.0, 9.0))
+
+		var drop_shadow := Polygon2D.new()
+		drop_shadow.z_index = -6
+		drop_shadow.color = Color(0.05, 0.03, 0.02, 0.36)
+		drop_shadow.polygon = shadow_pts
+		add_child(drop_shadow)
 
 		var poly := Polygon2D.new()
 		poly.z_index = -5
-		poly.color = Color("3b4659")
+		poly.color = Color("52463d").lerp(accent, 0.10)
 		poly.polygon = world_pts
 		add_child(poly)
 
+		# Highlight along top-most edge
+		if world_pts.size() >= 2:
+			var top_hi := Line2D.new()
+			top_hi.z_index = -4
+			top_hi.width = 4.0
+			top_hi.default_color = Color("8b7d6b").lerp(accent, 0.25)
+			top_hi.points = PackedVector2Array([world_pts[0] + Vector2(0.0, 2.5), world_pts[1] + Vector2(0.0, 2.5)])
+			add_child(top_hi)
+
 		var border := Line2D.new()
 		border.z_index = -4
-		border.width = 3.0
-		border.default_color = Color(accent, 0.55)
+		border.width = 3.6
+		border.joint_mode = Line2D.LINE_JOINT_ROUND
+		border.default_color = ink_col
 		var border_pts := PackedVector2Array(world_pts)
 		border_pts.append(world_pts[0])
 		border.points = border_pts
@@ -711,9 +780,20 @@ func _spawn_platform(plat: Dictionary, base_y: float, accent: Color) -> void:
 	var half: Vector2 = psize * 0.5
 
 	if kind == "ONE_WAY":
+		var shadow := Polygon2D.new()
+		shadow.z_index = -5
+		shadow.color = Color(0.05, 0.03, 0.02, 0.36)
+		shadow.polygon = PackedVector2Array([
+			world_center + Vector2(-half.x + 5.0, 6.0),
+			world_center + Vector2(half.x + 5.0, 6.0),
+			world_center + Vector2(half.x + 5.0, psize.y + 6.0),
+			world_center + Vector2(-half.x + 5.0, psize.y + 6.0),
+		])
+		add_child(shadow)
+
 		var visual := Polygon2D.new()
 		visual.z_index = -4
-		visual.color = Color("475569")
+		visual.color = Color("644e3c")
 		visual.polygon = PackedVector2Array([
 			world_center + Vector2(-half.x, 0.0),
 			world_center + Vector2(half.x, 0.0),
@@ -722,15 +802,30 @@ func _spawn_platform(plat: Dictionary, base_y: float, accent: Color) -> void:
 		])
 		add_child(visual)
 
+		# Moss / warm wood top highlight band
 		var top_trim := Line2D.new()
 		top_trim.z_index = -3
-		top_trim.width = 4.0
-		top_trim.default_color = Color(accent, 0.88)
+		top_trim.width = 5.0
+		top_trim.default_color = Color("769454").lerp(accent, 0.28)
 		top_trim.points = PackedVector2Array([
-			world_center + Vector2(-half.x, 1.0),
-			world_center + Vector2(half.x, 1.0),
+			world_center + Vector2(-half.x + 2.0, 3.0),
+			world_center + Vector2(half.x - 2.0, 3.0),
 		])
 		add_child(top_trim)
+
+		var ledge_ink := Line2D.new()
+		ledge_ink.z_index = -3
+		ledge_ink.width = 3.4
+		ledge_ink.joint_mode = Line2D.LINE_JOINT_ROUND
+		ledge_ink.default_color = ink_col
+		ledge_ink.points = PackedVector2Array([
+			world_center + Vector2(-half.x, 0.0),
+			world_center + Vector2(half.x, 0.0),
+			world_center + Vector2(half.x, psize.y),
+			world_center + Vector2(-half.x, psize.y),
+			world_center + Vector2(-half.x, 0.0),
+		])
+		add_child(ledge_ink)
 
 		var col := CollisionShape2D.new()
 		var rect := RectangleShape2D.new()
@@ -741,9 +836,20 @@ func _spawn_platform(plat: Dictionary, base_y: float, accent: Color) -> void:
 		col.one_way_collision_margin = 10.0
 		body.add_child(col)
 	else: # SOLID overhang block
+		var solid_shadow := Polygon2D.new()
+		solid_shadow.z_index = -6
+		solid_shadow.color = Color(0.05, 0.03, 0.02, 0.38)
+		solid_shadow.polygon = PackedVector2Array([
+			world_center + Vector2(-half.x + 6.0, -half.y + 8.0),
+			world_center + Vector2(half.x + 6.0, -half.y + 8.0),
+			world_center + Vector2(half.x + 6.0, half.y + 8.0),
+			world_center + Vector2(-half.x + 6.0, half.y + 8.0),
+		])
+		add_child(solid_shadow)
+
 		var solid_visual := Polygon2D.new()
 		solid_visual.z_index = -5
-		solid_visual.color = Color("364152")
+		solid_visual.color = Color("4d423a").lerp(accent, 0.08)
 		solid_visual.polygon = PackedVector2Array([
 			world_center + Vector2(-half.x, -half.y),
 			world_center + Vector2(half.x, -half.y),
@@ -752,10 +858,21 @@ func _spawn_platform(plat: Dictionary, base_y: float, accent: Color) -> void:
 		])
 		add_child(solid_visual)
 
+		var top_bevel := Line2D.new()
+		top_bevel.z_index = -4
+		top_bevel.width = 4.5
+		top_bevel.default_color = Color("7b6e62").lerp(accent, 0.16)
+		top_bevel.points = PackedVector2Array([
+			world_center + Vector2(-half.x + 3.0, -half.y + 3.0),
+			world_center + Vector2(half.x - 3.0, -half.y + 3.0),
+		])
+		add_child(top_bevel)
+
 		var outline := Line2D.new()
 		outline.z_index = -4
-		outline.width = 3.0
-		outline.default_color = Color("1e293b")
+		outline.width = 3.8
+		outline.joint_mode = Line2D.LINE_JOINT_ROUND
+		outline.default_color = ink_col
 		outline.points = PackedVector2Array([
 			world_center + Vector2(-half.x, -half.y),
 			world_center + Vector2(half.x, -half.y),
@@ -776,10 +893,19 @@ func _spawn_platform(plat: Dictionary, base_y: float, accent: Color) -> void:
 
 
 func _build_moving_rail(start_pos: Vector2, end_pos: Vector2) -> void:
+	var rail_ink := Line2D.new()
+	rail_ink.z_index = -7
+	rail_ink.width = 11.0
+	rail_ink.default_color = Color("1b1410")
+	rail_ink.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	rail_ink.end_cap_mode = Line2D.LINE_CAP_ROUND
+	rail_ink.points = PackedVector2Array([start_pos, end_pos])
+	add_child(rail_ink)
+
 	var rail_bg := Line2D.new()
 	rail_bg.z_index = -6
-	rail_bg.width = 7.0
-	rail_bg.default_color = Color("1e1b4b")
+	rail_bg.width = 6.5
+	rail_bg.default_color = Color("4c4266")
 	rail_bg.begin_cap_mode = Line2D.LINE_CAP_ROUND
 	rail_bg.end_cap_mode = Line2D.LINE_CAP_ROUND
 	rail_bg.points = PackedVector2Array([start_pos, end_pos])
@@ -787,8 +913,8 @@ func _build_moving_rail(start_pos: Vector2, end_pos: Vector2) -> void:
 
 	var rail_fg := Line2D.new()
 	rail_fg.z_index = -5
-	rail_fg.width = 2.5
-	rail_fg.default_color = Color(0.65, 0.58, 0.98, 0.55)
+	rail_fg.width = 2.4
+	rail_fg.default_color = Color(0.82, 0.78, 0.98, 0.65)
 	rail_fg.points = PackedVector2Array([start_pos, end_pos])
 	add_child(rail_fg)
 
@@ -800,17 +926,24 @@ func _build_orbit_track(center: Vector2, radius: float) -> void:
 		var a: float = (TAU * float(i)) / float(segs)
 		ring_pts.append(center + Vector2(cos(a) * radius, sin(a) * radius))
 
+	var track_ink := Line2D.new()
+	track_ink.z_index = -7
+	track_ink.width = 11.0
+	track_ink.default_color = Color("1b1410")
+	track_ink.points = ring_pts
+	add_child(track_ink)
+
 	var track_bg := Line2D.new()
 	track_bg.z_index = -6
-	track_bg.width = 7.0
-	track_bg.default_color = Color("2b1220")
+	track_bg.width = 6.5
+	track_bg.default_color = Color("5a343b")
 	track_bg.points = ring_pts
 	add_child(track_bg)
 
 	var track_fg := Line2D.new()
 	track_fg.z_index = -5
-	track_fg.width = 2.5
-	track_fg.default_color = Color(0.96, 0.45, 0.56, 0.58)
+	track_fg.width = 2.4
+	track_fg.default_color = Color(0.96, 0.62, 0.68, 0.65)
 	track_fg.points = ring_pts
 	add_child(track_fg)
 
@@ -820,16 +953,22 @@ func _build_orbit_track(center: Vector2, radius: float) -> void:
 		var spoke_dir := Vector2(cos(ang), sin(ang))
 		var spoke := Line2D.new()
 		spoke.z_index = -6
-		spoke.width = 3.0
-		spoke.default_color = Color(0.58, 0.44, 0.48, 0.35)
+		spoke.width = 3.2
+		spoke.default_color = Color(0.24, 0.18, 0.16, 0.55)
 		spoke.points = PackedVector2Array([center, center + spoke_dir * radius])
 		add_child(spoke)
 
-	# Center hub axle housing + brass bolt
+	# Center hub axle housing + brass bolt with ink border
+	var hub_ink := Polygon2D.new()
+	hub_ink.z_index = -7
+	hub_ink.color = Color("1b1410")
+	hub_ink.polygon = _make_circle_polygon(center, 18.0, 16)
+	add_child(hub_ink)
+
 	var hub_outer := Polygon2D.new()
 	hub_outer.z_index = -6
-	hub_outer.color = Color("334155")
-	hub_outer.polygon = _make_circle_polygon(center, 15.0, 16)
+	hub_outer.color = Color("524a44")
+	hub_outer.polygon = _make_circle_polygon(center, 14.5, 16)
 	add_child(hub_outer)
 
 	var hub_inner := Polygon2D.new()
@@ -890,10 +1029,24 @@ func _build_altitude_markers() -> void:
 		var marker_y: float = START_FLOOR_Y - float(meters) * PIXELS_PER_METER
 		if marker_y < summit_y - 20.0:
 			break
+		var tick_ink := Line2D.new()
+		tick_ink.z_index = -7
+		tick_ink.width = 4.6
+		tick_ink.default_color = Color(0.11, 0.08, 0.06, 0.55)
+		tick_ink.begin_cap_mode = Line2D.LINE_CAP_ROUND
+		tick_ink.end_cap_mode = Line2D.LINE_CAP_ROUND
+		tick_ink.points = PackedVector2Array([
+			Vector2(-355.0, marker_y),
+			Vector2(-315.0, marker_y),
+		])
+		add_child(tick_ink)
+
 		var tick := Line2D.new()
 		tick.z_index = -6
-		tick.width = 2.0
-		tick.default_color = Color(0.85, 0.90, 0.96, 0.25)
+		tick.width = 2.2
+		tick.default_color = Color(0.96, 0.90, 0.76, 0.55)
+		tick.begin_cap_mode = Line2D.LINE_CAP_ROUND
+		tick.end_cap_mode = Line2D.LINE_CAP_ROUND
 		tick.points = PackedVector2Array([
 			Vector2(-355.0, marker_y),
 			Vector2(-315.0, marker_y),
@@ -902,38 +1055,65 @@ func _build_altitude_markers() -> void:
 
 		var lbl := Label.new()
 		lbl.text = "%d m" % meters
-		lbl.position = Vector2(-422.0, marker_y - 12.0)
-		lbl.add_theme_font_size_override("font_size", 16)
-		lbl.add_theme_color_override("font_color", Color(0.85, 0.91, 0.98, 0.65))
+		lbl.position = Vector2(-426.0, marker_y - 12.0)
+		lbl.add_theme_font_size_override("font_size", 15)
+		lbl.add_theme_color_override("font_color", Color("f7ecd2"))
+		lbl.add_theme_color_override("font_outline_color", Color("1c1410"))
+		lbl.add_theme_constant_override("outline_size", 4)
 		add_child(lbl)
 
 
 func _build_summit_flag_and_zone() -> void:
+	var pole_ink := Line2D.new()
+	pole_ink.z_index = -4
+	pole_ink.width = 9.0
+	pole_ink.default_color = Color("1b1410")
+	pole_ink.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	pole_ink.end_cap_mode = Line2D.LINE_CAP_ROUND
+	pole_ink.points = PackedVector2Array([
+		Vector2(115.0, summit_y),
+		Vector2(115.0, summit_y - 135.0),
+	])
+	add_child(pole_ink)
+
 	var pole := Line2D.new()
 	pole.z_index = -3
 	pole.width = 5.0
-	pole.default_color = Color("e2e8f0")
+	pole.default_color = Color("d6c3a5")
 	pole.points = PackedVector2Array([
 		Vector2(115.0, summit_y),
 		Vector2(115.0, summit_y - 135.0),
 	])
 	add_child(pole)
 
-	var flag := Polygon2D.new()
-	flag.z_index = -2
-	flag.color = Color("f59e0b")
-	flag.polygon = PackedVector2Array([
+	var flag_pts := PackedVector2Array([
 		Vector2(117.0, summit_y - 132.0),
 		Vector2(204.0, summit_y - 108.0),
 		Vector2(117.0, summit_y - 84.0),
 	])
+	var flag := Polygon2D.new()
+	flag.z_index = -2
+	flag.color = Color("f59e0b")
+	flag.polygon = flag_pts
 	add_child(flag)
+
+	var flag_ink := Line2D.new()
+	flag_ink.z_index = -1
+	flag_ink.width = 3.2
+	flag_ink.joint_mode = Line2D.LINE_JOINT_ROUND
+	flag_ink.default_color = Color("1b1410")
+	var flag_border := PackedVector2Array(flag_pts)
+	flag_border.append(flag_pts[0])
+	flag_ink.points = flag_border
+	add_child(flag_ink)
 
 	var summit_label := Label.new()
 	summit_label.text = "SUMMIT · %.0f m" % get_summit_height_meters()
 	summit_label.position = Vector2(-60.0, summit_y - 48.0)
 	summit_label.add_theme_font_size_override("font_size", 18)
 	summit_label.add_theme_color_override("font_color", Color("fef08a"))
+	summit_label.add_theme_color_override("font_outline_color", Color("1c1410"))
+	summit_label.add_theme_constant_override("outline_size", 5)
 	add_child(summit_label)
 
 	var zone := Area2D.new()

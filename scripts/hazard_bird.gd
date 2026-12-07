@@ -195,7 +195,18 @@ func _draw() -> void:
 	var custom_sprite := get_node_or_null("CustomSprite") as Sprite2D
 	var has_custom_art: bool = custom_sprite != null and custom_sprite.texture != null
 
-	if not has_custom_art:
+	if has_custom_art:
+		var tsz: Vector2 = custom_sprite.texture.get_size()
+		var sx: float = -custom_sprite.scale.x if custom_sprite.flip_h else custom_sprite.scale.x
+		draw_set_transform(custom_sprite.position + Vector2(8.0, 14.0), custom_sprite.rotation, Vector2(sx, custom_sprite.scale.y))
+		draw_texture_rect(
+			custom_sprite.texture,
+			Rect2(-tsz * 0.5, tsz),
+			false,
+			Color(0.04, 0.03, 0.02, 0.28 * custom_sprite.modulate.a)
+		)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	else:
 		_draw_procedural_bird()
 
 	# Stunned circling stars

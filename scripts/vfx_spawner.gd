@@ -504,23 +504,23 @@ func _draw_particle(p: Particle) -> void:
 	var cur_size: float = lerpf(p.size, p.end_size, t)
 	var col: Color = p.color
 	col.a *= fade
+	var ink := Color(0.11, 0.08, 0.06, clampf(col.a * 1.15, 0.0, 0.92))
 
 	match p.shape:
 		ParticleShape.PUFF:
+			draw_circle(p.pos, cur_size + 1.8, Color(0.11, 0.08, 0.06, col.a * 0.72))
 			draw_circle(p.pos, cur_size, col)
-			var core: Color = Color(1.0, 1.0, 1.0, col.a * 0.35)
-			draw_circle(p.pos + Vector2(-cur_size * 0.2, -cur_size * 0.2), cur_size * 0.45, core)
+			var core: Color = Color(1.0, 0.98, 0.92, col.a * 0.42)
+			draw_circle(p.pos + Vector2(-cur_size * 0.22, -cur_size * 0.22), cur_size * 0.44, core)
 
 		ParticleShape.ROCK:
 			var sc: float = cur_size / maxf(p.size, 0.001)
 			draw_set_transform(p.pos, p.rot, Vector2(sc, sc))
 			draw_colored_polygon(p.poly, col)
-			var rim: Color = p.accent
-			rim.a *= fade
 			if p.poly.size() >= 3:
 				var closed := PackedVector2Array(p.poly)
 				closed.append(p.poly[0])
-				draw_polyline(closed, rim, 1.2, true)
+				draw_polyline(closed, ink, 2.2 / maxf(sc, 0.35), true)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		ParticleShape.SHARD:
@@ -532,6 +532,9 @@ func _draw_particle(p: Particle) -> void:
 			])
 			draw_set_transform(p.pos, p.rot, Vector2.ONE)
 			draw_colored_polygon(shard_pts, col)
+			var shard_border := PackedVector2Array(shard_pts)
+			shard_border.append(shard_pts[0])
+			draw_polyline(shard_border, ink, 1.8, true)
 			var glint: Color = p.accent
 			glint.a *= fade
 			draw_line(
@@ -547,17 +550,16 @@ func _draw_particle(p: Particle) -> void:
 			var dir: Vector2 = p.vel.normalized() if p.vel.length_squared() > 1.0 else Vector2.UP
 			var tail_len: float = cur_size * clampf(p.vel.length() / 160.0, 0.45, 1.65)
 			var tail_pos: Vector2 = p.pos - dir * tail_len
-			var glow: Color = col
-			glow.a *= 0.45
-			draw_line(tail_pos, p.pos, glow, p.stroke_width * 2.1, true)
-			draw_line(tail_pos.lerp(p.pos, 0.25), p.pos, col, p.stroke_width, true)
+			draw_line(tail_pos - dir * 1.5, p.pos + dir * 1.5, ink, p.stroke_width + 2.6, true)
+			draw_line(tail_pos.lerp(p.pos, 0.15), p.pos, col, p.stroke_width, true)
 			var tip: Color = p.accent
 			tip.a *= fade
-			draw_circle(p.pos, maxf(1.2, p.stroke_width * 0.55), tip)
+			draw_circle(p.pos, maxf(1.3, p.stroke_width * 0.55), tip)
 
 		ParticleShape.RING:
 			var ring_w: float = maxf(0.8, p.stroke_width * (1.0 - t * 0.75))
 			draw_set_transform(p.pos, p.rot, Vector2(1.0, p.aspect_y))
+			draw_arc(Vector2.ZERO, cur_size, 0.0, TAU, 28, Color(0.11, 0.08, 0.06, col.a * 0.62), ring_w + 2.8, true)
 			draw_arc(Vector2.ZERO, cur_size, 0.0, TAU, 28, col, ring_w, true)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -573,6 +575,9 @@ func _draw_particle(p: Particle) -> void:
 			])
 			draw_set_transform(p.pos, angle, Vector2.ONE)
 			draw_colored_polygon(drop_pts, col)
+			var drop_border := PackedVector2Array(drop_pts)
+			drop_border.append(drop_pts[0])
+			draw_polyline(drop_border, ink, 1.8, true)
 			var spec: Color = p.accent
 			spec.a *= fade
 			draw_circle(Vector2(cur_size * 0.25, -cur_size * 0.18), maxf(1.2, cur_size * 0.22), spec)
@@ -583,9 +588,10 @@ func _draw_particle(p: Particle) -> void:
 			var stretch: float = clampf(1.0 + speed / 260.0, 1.0, 1.85)
 			var angle: float = p.vel.angle() if speed > 4.0 else PI * 0.5
 			draw_set_transform(p.pos, angle, Vector2(stretch, 1.0 / sqrt(stretch)))
+			draw_circle(Vector2.ZERO, cur_size + 1.8, ink)
 			draw_circle(Vector2.ZERO, cur_size, col)
 			var shine: Color = p.accent
-			shine.a *= fade * 0.85
+			shine.a *= fade * 0.88
 			draw_circle(Vector2(cur_size * 0.22, -cur_size * 0.25), maxf(1.1, cur_size * 0.30), shine)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -600,15 +606,19 @@ func _draw_particle(p: Particle) -> void:
 			])
 			draw_set_transform(p.pos, p.rot, Vector2.ONE)
 			draw_colored_polygon(feather_pts, col)
+			var feather_border := PackedVector2Array(feather_pts)
+			feather_border.append(feather_pts[0])
+			draw_polyline(feather_border, ink, 1.7, true)
 			var quill: Color = p.accent
 			quill.a *= fade * 0.8
 			draw_line(Vector2(-cur_size * 0.95, 0.0), Vector2(cur_size * 0.95, 0.0), quill, 1.1, true)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		ParticleShape.BUBBLE:
-			var fill_col: Color = Color(col.r, col.g, col.b, col.a * 0.24)
+			var fill_col: Color = Color(col.r, col.g, col.b, col.a * 0.26)
 			draw_circle(p.pos, cur_size, fill_col)
-			draw_arc(p.pos, cur_size, 0.0, TAU, 16, col, 1.5, true)
+			draw_arc(p.pos, cur_size + 0.8, 0.0, TAU, 16, Color(0.08, 0.14, 0.18, col.a * 0.55), 2.2, true)
+			draw_arc(p.pos, cur_size, 0.0, TAU, 16, col, 1.4, true)
 			var glint_col: Color = p.accent
 			glint_col.a *= fade
 			draw_circle(p.pos + Vector2(-cur_size * 0.34, -cur_size * 0.34), maxf(1.0, cur_size * 0.22), glint_col)
@@ -616,41 +626,58 @@ func _draw_particle(p: Particle) -> void:
 
 func _draw_callout(c: FloatingCallout, font: Font) -> void:
 	var t: float = clampf(c.age / maxf(c.lifetime, 0.001), 0.0, 1.0)
-	# Elastic pop-in with overshoot during first 18% of lifetime
+	# Elastic pop-in with overshoot during first 22% of lifetime
 	var pop_scale: float = 1.0
 	if t < 0.10:
 		var u: float = t / 0.10
-		pop_scale = lerpf(0.25, 1.28, 1.0 - pow(1.0 - u, 2.0))
+		pop_scale = lerpf(0.25, 1.32, 1.0 - pow(1.0 - u, 2.0))
 	elif t < 0.22:
 		var u: float = (t - 0.10) / 0.12
-		pop_scale = lerpf(1.28, 1.0, u)
+		pop_scale = lerpf(1.32, 1.0, u)
 
 	var alpha: float = 1.0
 	if t > 0.65:
 		alpha = clampf((1.0 - t) / 0.35, 0.0, 1.0)
 
 	var final_scale: float = pop_scale * c.scale_mult
-	var font_size: int = 18
+	var font_size: int = 19
 	var text_size: Vector2 = font.get_string_size(c.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	var baseline: Vector2 = Vector2(-text_size.x * 0.5, font.get_ascent(font_size) * 0.36)
 
 	draw_set_transform(c.pos, c.tilt, Vector2(final_scale, final_scale))
 
-	# Drop shadow for extra stream legibility
-	var shadow_col := Color(0.03, 0.05, 0.09, 0.65 * alpha)
-	draw_string(font, baseline + Vector2(0.0, 3.0), c.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, shadow_col)
+	# Subtle comic burst badge behind major callouts ("CLUTCH!", "BOING!", "SPLAT!")
+	if c.scale_mult >= 1.15:
+		var rx: float = text_size.x * 0.58 + 12.0
+		var ry: float = 17.0
+		var burst_pts := PackedVector2Array()
+		var spikes: int = 12
+		for s in range(spikes * 2):
+			var a: float = (TAU * float(s)) / float(spikes * 2)
+			var r_mul: float = 1.0 if (s % 2 == 0) else 0.76
+			burst_pts.append(Vector2(cos(a) * rx * r_mul, sin(a) * ry * r_mul))
+		var badge_ink := Color(0.10, 0.07, 0.05, 0.82 * alpha)
+		var badge_fill := Color(0.20, 0.15, 0.11, 0.86 * alpha)
+		draw_colored_polygon(burst_pts, badge_fill)
+		var burst_border := PackedVector2Array(burst_pts)
+		burst_border.append(burst_pts[0])
+		draw_polyline(burst_border, badge_ink, 2.6, true)
 
-	# Crisp 8-direction dark outline
-	var outline_col := Color(0.04, 0.06, 0.11, 0.96 * alpha)
+	# Drop shadow for extra comic punch
+	var shadow_col := Color(0.08, 0.05, 0.04, 0.72 * alpha)
+	draw_string(font, baseline + Vector2(1.5, 3.5), c.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, shadow_col)
+
+	# Crisp 8-direction warm comic ink outline
+	var outline_col := Color(0.09, 0.06, 0.04, 0.98 * alpha)
 	var outline_offsets: Array[Vector2] = [
-		Vector2(-2.0, 0.0),
-		Vector2(2.0, 0.0),
-		Vector2(0.0, -2.0),
-		Vector2(0.0, 2.0),
-		Vector2(-1.5, -1.5),
-		Vector2(1.5, -1.5),
-		Vector2(-1.5, 1.5),
-		Vector2(1.5, 1.5),
+		Vector2(-2.2, 0.0),
+		Vector2(2.2, 0.0),
+		Vector2(0.0, -2.2),
+		Vector2(0.0, 2.2),
+		Vector2(-1.6, -1.6),
+		Vector2(1.6, -1.6),
+		Vector2(-1.6, 1.6),
+		Vector2(1.6, 1.6),
 	]
 	for off in outline_offsets:
 		draw_string(font, baseline + off, c.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, outline_col)
