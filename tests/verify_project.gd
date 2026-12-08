@@ -147,8 +147,15 @@ func _run_all_tests() -> void:
 	var orig_right_id: String = dmi.right_device_id
 	var orig_left_sens: float = dmi.left_sensitivity
 	var orig_right_sens: float = dmi.right_sensitivity
+	var orig_dpi_sync: bool = dmi.dpi_sync_enabled
+	var orig_target_dpi: float = dmi.target_dpi
+	var orig_left_dpi: float = dmi.left_mouse_dpi
+	var orig_right_dpi: float = dmi.right_mouse_dpi
+	var orig_dpi_profiles: Dictionary = dmi.device_dpi_profiles.duplicate(true)
 
-	# 1. DualMouseInput UDP protocol, sensitivity, fallback & Gamepad checks
+	# 1. DualMouseInput UDP protocol, sensitivity, DPI sync, fallback & Gamepad checks
+	dmi.device_dpi_profiles.clear()
+	dmi.set_dpi_sync_settings(true, 800.0, 800.0, 800.0)
 	dmi.clear_calibration()
 	dmi.set_manual_fallback(false)
 	dmi.process_packet_dict({
@@ -179,6 +186,67 @@ func _run_all_tests() -> void:
 		"Independent left/right sensitivity scaling works accurately"
 	)
 
+	# 1b. DPI synchronization normalization, device profile recall & config persistence
+	dmi.set_left_sensitivity(1.0)
+	dmi.set_right_sensitivity(1.0)
+	dmi.set_dpi_sync_settings(true, 1200.0, 800.0, 1600.0)
+	dmi.consume_hand_delta(&"left")
+	dmi.consume_hand_delta(&"right")
+	# Equal 1-inch physical travel: 800 DPI mouse sends 800 counts, 1600 DPI mouse sends 1600 counts
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": 800, "dy": 0})
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_r", "dx": 1600, "dy": 0})
+	var dl_dpi: Vector2 = dmi.consume_hand_delta(&"left")
+	var dr_dpi: Vector2 = dmi.consume_hand_delta(&"right")
+	var expected_1200_px: float = 1200.0 * dmi.BRIDGE_BASE_SCALE
+	_assert_true(
+		is_equal_approx(dl_dpi.x, dr_dpi.x) and is_equal_approx(dl_dpi.x, expected_1200_px),
+		"DPI sync normalizes 800 DPI and 1600 DPI mice to identical 1200 DPI output (L=%.1f, R=%.1f)" % [dl_dpi.x, dr_dpi.x]
+	)
+
+	dmi.set_dpi_sync_enabled(false)
+	dmi.consume_hand_delta(&"left")
+	dmi.consume_hand_delta(&"right")
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": 800, "dy": 0})
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_r", "dx": 1600, "dy": 0})
+	var dl_raw: Vector2 = dmi.consume_hand_delta(&"left")
+	var dr_raw: Vector2 = dmi.consume_hand_delta(&"right")
+	_assert_true(
+		is_equal_approx(dr_raw.x, dl_raw.x * 2.0),
+		"Disabling DPI sync restores raw unnormalized mouse deltas"
+	)
+
+	_assert_true(
+		is_equal_approx(float(dmi.estimate_dpi_from_counts(3150.0, 10.0)), 800.0)
+		and is_equal_approx(float(dmi.estimate_dpi_from_counts(6300.0, 10.0)), 1600.0),
+		"estimate_dpi_from_counts accurately estimates 800 and 1600 DPI from 10 cm swipes"
+	)
+
+	dmi.set_dpi_sync_enabled(true)
+	dmi.set_calibration("test:mouse_r", "test:mouse_l")
+	_assert_true(
+		is_equal_approx(dmi.left_mouse_dpi, 1600.0) and is_equal_approx(dmi.right_mouse_dpi, 800.0),
+		"Swapping calibrated mice automatically recalls per-device DPI profiles"
+	)
+	dmi.set_calibration("test:mouse_l", "test:mouse_r")
+	dmi.save_config()
+	dmi.dpi_sync_enabled = false
+	dmi.target_dpi = 400.0
+	dmi.left_mouse_dpi = 400.0
+	dmi.right_mouse_dpi = 400.0
+	dmi.device_dpi_profiles.clear()
+	dmi.load_config()
+	_assert_true(
+		dmi.dpi_sync_enabled
+		and is_equal_approx(dmi.target_dpi, 1200.0)
+		and is_equal_approx(dmi.left_mouse_dpi, 800.0)
+		and is_equal_approx(dmi.right_mouse_dpi, 1600.0),
+		"DPI sync settings and per-device DPI profiles persist cleanly through save/load"
+	)
+
+	# Reset DPI settings to neutral 1.0x scale for subsequent physics tests
+	dmi.device_dpi_profiles.clear()
+	dmi.set_dpi_sync_settings(true, 800.0, 800.0, 800.0)
+
 	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": true})
 	_assert_true(dmi.is_grab_pressed(&"left") and not dmi.is_grab_pressed(&"right"), "Button packet sets only matching hand grab")
 	dmi.process_packet_dict({"t": "b", "id": "test:mouse_l", "btn": "left", "down": false})
@@ -198,7 +266,7 @@ func _run_all_tests() -> void:
 	var main_scene := load("res://scenes/main.tscn") as PackedScene
 	_assert_true(main_scene != null, "res://scenes/main.tscn loads cleanly")
 	if main_scene == null:
-		_restore_config(dmi, orig_left_id, orig_right_id, orig_left_sens, orig_right_sens)
+		_restore_config(dmi, orig_left_id, orig_right_id, orig_left_sens, orig_right_sens, orig_dpi_sync, orig_target_dpi, orig_left_dpi, orig_right_dpi, orig_dpi_profiles)
 		_restore_user_saves()
 		_finish()
 		return
@@ -224,11 +292,90 @@ func _run_all_tests() -> void:
 	)
 	if world == null or climber == null or cam == null:
 		main_inst.queue_free()
-		_restore_config(dmi, orig_left_id, orig_right_id, orig_left_sens, orig_right_sens)
+		_restore_config(dmi, orig_left_id, orig_right_id, orig_left_sens, orig_right_sens, orig_dpi_sync, orig_target_dpi, orig_left_dpi, orig_right_dpi, orig_dpi_profiles)
 		_restore_user_saves()
 		_finish()
 		return
 	_assert_true(main_inst.state == main_inst.GameState.CALIBRATION, "Game starts in CALIBRATION overlay state")
+
+	# 2b. Verify hardened mouse calibration (arming delay, anti-1mm nudge, no click instant-lock, sustained shake)
+	main_inst._enter_calibration()
+	# Immediately after entering calibration, right mouse release nudge & click must be ignored
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "left", "down": true})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "left", "down": false})
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_r", "dx": 120, "dy": 40})
+	main_inst._step_calibration(0.05)
+	_assert_true(
+		main_inst._cal_step == 1 and main_inst._cal_left_bar.value <= 0.01,
+		"Calibration arming cooldown ignores initial right-mouse click and release motion"
+	)
+	# Advance past arming delay
+	for _arm in range(18):
+		main_inst._step_calibration(0.05)
+	# Single click must not instant-lock
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "left", "down": true})
+	dmi.process_packet_dict({"t": "b", "id": "test:mouse_r", "btn": "left", "down": false})
+	main_inst._step_calibration(0.016)
+	# Quick 1-2 mm bump (e.g. 90 counts on 1600 DPI mouse) must not lock calibration
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_r", "dx": 90, "dy": 0})
+	main_inst._step_calibration(0.016)
+	var bump_not_locked: bool = main_inst._cal_step == 1 and main_inst._cal_left_bar.value < 20.0
+	# Idle decay drains accidental bump back to zero
+	for _dec in range(25):
+		main_inst._step_calibration(0.02)
+	_assert_true(
+		bump_not_locked and main_inst._cal_left_bar.value <= 0.01,
+		"Accidental click or 1-2 mm mouse nudge does not lock calibration and decays back to zero"
+	)
+	# Sustained ~1s deliberate shake on left mouse locks Step 1 -> Step 2 with transition cooldown
+	for _sh_l in range(70):
+		dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": 28, "dy": 0})
+		main_inst._step_calibration(0.016)
+		if main_inst._cal_step == 2:
+			break
+	_assert_true(
+		main_inst._cal_step == 2 and main_inst._cal_left_id == "test:mouse_l" and main_inst._cal_arm_remaining > 0.0,
+		"Deliberate ~1s shake locks LEFT mouse and starts Step 2 grace cooldown"
+	)
+	# Advance past Step 2 grace delay, then deliberately shake RIGHT mouse to complete calibration
+	for _arm2 in range(16):
+		main_inst._step_calibration(0.05)
+	for _sh_r in range(70):
+		dmi.process_packet_dict({"t": "m", "id": "test:mouse_r", "dx": 28, "dy": 0})
+		main_inst._step_calibration(0.016)
+		if main_inst.state == main_inst.GameState.PLAYING:
+			break
+	_assert_true(
+		main_inst.state == main_inst.GameState.PLAYING
+		and dmi.left_device_id == "test:mouse_l"
+		and dmi.right_device_id == "test:mouse_r",
+		"Deliberate ~1s shake on RIGHT mouse completes calibration and enters PLAYING"
+	)
+
+	# 2c. Verify Auto-Measure DPI wizard end-to-end (10 cm swipe: 800 DPI left, 1600 DPI right)
+	main_inst._set_state(main_inst.GameState.PAUSED)
+	dmi.set_target_dpi(1000.0)
+	main_inst._open_dpi_measure()
+	for _marm in range(12):
+		main_inst._step_dpi_measure(0.05)
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_l", "dx": 3150, "dy": 0})
+	main_inst._confirm_dpi_measure_step()
+	for _marm2 in range(12):
+		main_inst._step_dpi_measure(0.05)
+	dmi.process_packet_dict({"t": "m", "id": "test:mouse_r", "dx": 6300, "dy": 0})
+	main_inst._confirm_dpi_measure_step()
+	_assert_true(
+		not main_inst._dpi_measure_active
+		and dmi.dpi_sync_enabled
+		and is_equal_approx(dmi.left_mouse_dpi, 800.0)
+		and is_equal_approx(dmi.right_mouse_dpi, 1600.0)
+		and is_equal_approx(dmi.get_left_dpi_scale(), 1.25)
+		and is_equal_approx(dmi.get_right_dpi_scale(), 0.625),
+		"DPI Auto-Measure wizard computes per-mouse DPI and syncs both mice to target DPI"
+	)
+	# Reset back to neutral 800/800 -> 800 for physics tests below
+	dmi.device_dpi_profiles.clear()
+	dmi.set_dpi_sync_settings(true, 800.0, 800.0, 800.0)
 
 	# 3. Verify 18 Skill-Check Ebenen, all 12 hold types, hazards, zones, and BiomeRenderer
 	var holds: Array[ClimbHold] = world.get_holds()
@@ -1110,16 +1257,32 @@ func _run_all_tests() -> void:
 	)
 
 	main_inst.queue_free()
-	_restore_config(dmi, orig_left_id, orig_right_id, orig_left_sens, orig_right_sens)
+	_restore_config(dmi, orig_left_id, orig_right_id, orig_left_sens, orig_right_sens, orig_dpi_sync, orig_target_dpi, orig_left_dpi, orig_right_dpi, orig_dpi_profiles)
 	_restore_user_saves()
 	_finish()
 
 
-func _restore_config(dmi: Node, left_id: String, right_id: String, left_s: float, right_s: float) -> void:
+func _restore_config(
+	dmi: Node,
+	left_id: String,
+	right_id: String,
+	left_s: float,
+	right_s: float,
+	dpi_sync: bool,
+	target_dpi: float,
+	left_dpi: float,
+	right_dpi: float,
+	dpi_profiles: Dictionary
+) -> void:
 	dmi.left_device_id = left_id
 	dmi.right_device_id = right_id
 	dmi.left_sensitivity = left_s
 	dmi.right_sensitivity = right_s
+	dmi.dpi_sync_enabled = dpi_sync
+	dmi.target_dpi = target_dpi
+	dmi.left_mouse_dpi = left_dpi
+	dmi.right_mouse_dpi = right_dpi
+	dmi.device_dpi_profiles = dpi_profiles.duplicate(true)
 	dmi.save_config()
 
 

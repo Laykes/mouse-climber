@@ -67,6 +67,18 @@ static func build_theme() -> Theme:
 	theme.set_color("font_color", "PopupMenu", CREAM_TEXT)
 	theme.set_color("font_hover_color", "PopupMenu", Color("fff8e1"))
 
+	# LineEdit (used by SpinBox DPI inputs)
+	var le_normal := _make_box(Color("19120d"), INK_DARK, 2, 8, Vector2.ZERO, 8, 4)
+	var le_focus := _make_box(Color("241a13"), GOLD_ACCENT, 2, 8, Vector2.ZERO, 8, 4)
+	var le_readonly := _make_box(Color(0.12, 0.09, 0.07, 0.65), Color(0.10, 0.08, 0.06, 0.6), 2, 8, Vector2.ZERO, 8, 4)
+	theme.set_stylebox("normal", "LineEdit", le_normal)
+	theme.set_stylebox("focus", "LineEdit", le_focus)
+	theme.set_stylebox("read_only", "LineEdit", le_readonly)
+	theme.set_color("font_color", "LineEdit", CREAM_TEXT)
+	theme.set_color("font_uneditable_color", "LineEdit", Color(0.65, 0.59, 0.52, 0.72))
+	theme.set_color("caret_color", "LineEdit", GOLD_ACCENT)
+	theme.set_color("selection_color", "LineEdit", Color(0.85, 0.56, 0.18, 0.55))
+
 	return theme
 
 

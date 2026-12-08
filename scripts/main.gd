@@ -6,7 +6,18 @@ extends Node2D
 
 enum GameState { CALIBRATION, PLAYING, PAUSED, VICTORY }
 
-const CALIBRATION_MOTION_THRESHOLD: float = 35.0
+const CALIBRATION_MOTION_THRESHOLD: float = 100.0
+const CALIBRATION_ARM_DELAY_SEC: float = 0.8
+const CALIBRATION_STEP_DELAY_SEC: float = 0.65
+const CALIBRATION_UI_PAUSE_SEC: float = 0.55
+const CALIBRATION_MIN_SPEED: float = 220.0
+const CALIBRATION_FULL_SPEED_SPAN: float = 900.0
+const CALIBRATION_MAX_FILL_RATE: float = 105.0
+const CALIBRATION_DECAY_GRACE_SEC: float = 0.14
+const CALIBRATION_DECAY_RATE: float = 110.0
+const CALIBRATION_WRONG_MOUSE_WARN_THRESHOLD: float = 40.0
+const DPI_MEASURE_ARM_DELAY_SEC: float = 0.5
+const DPI_MEASURE_MIN_COUNTS: float = 180.0
 const LIVE_FALL_COUNTER_THRESHOLD_M: float = 4.0
 
 var state: GameState = GameState.CALIBRATION
@@ -28,9 +39,22 @@ var total_meters_fallen: float = 0.0
 var clutch_saves_count: int = 0
 
 var _cal_step: int = 1 # 1 = waiting for left mouse, 2 = waiting for right mouse
-var _cal_motion: Dictionary = {}
+var _cal_progress: Dictionary = {}
+var _cal_frame_motion: Dictionary = {}
+var _cal_device_names: Dictionary = {}
+var _cal_last_move_sec: Dictionary = {}
+var _cal_clock_sec: float = 0.0
+var _cal_arm_remaining: float = 0.0
 var _cal_left_id: String = ""
 var _cal_left_name: String = ""
+
+var _dpi_measure_active: bool = false
+var _dpi_measure_step: int = 1
+var _dpi_measure_arm_remaining: float = 0.0
+var _dpi_measure_left_vec: Vector2 = Vector2.ZERO
+var _dpi_measure_right_vec: Vector2 = Vector2.ZERO
+var _dpi_measure_left_counts: float = 0.0
+var _dpi_measure_return_state: GameState = GameState.PAUSED
 var _toast_remaining: float = 0.0
 var _zone_banner_remaining: float = 0.0
 var _highest_section_reached: int = 0
@@ -96,6 +120,8 @@ var _dyno_speedline_burst: float = 0.0
 @onready var _cal_right_bar: ProgressBar = $UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/CalProgressRow/RightCalBox/RightCalBar
 @onready var _start_coop_btn: Button = $UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/ModeTogglesRow/StartCoopToggleButton
 @onready var _start_checkpoint_btn: Button = $UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/ModeTogglesRow/StartCheckpointToggleButton
+@onready var _cal_target_dpi_spin: SpinBox = $UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/CalDpiRow/CalTargetDpiSpin
+@onready var _cal_measure_dpi_btn: Button = $UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/CalDpiRow/CalMeasureDpiButton
 @onready var _cal_use_saved_btn: Button = $UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/ButtonRow/UseSavedButton
 @onready var _cal_reset_btn: Button = $UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/ButtonRow/ResetCalButton
 @onready var _cal_skip_btn: Button = $UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/SkipFallbackButton
@@ -107,6 +133,12 @@ var _dyno_speedline_burst: float = 0.0
 @onready var _left_sens_value: Label = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/LeftSensRow/LeftSensValue
 @onready var _right_sens_slider: HSlider = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/RightSensRow/RightSensSlider
 @onready var _right_sens_value: Label = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/RightSensRow/RightSensValue
+@onready var _dpi_sync_toggle_btn: Button = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/DpiSyncRow/DpiSyncToggleButton
+@onready var _target_dpi_spin: SpinBox = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/DpiSyncRow/TargetDpiSpin
+@onready var _measure_dpi_btn: Button = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/DpiSyncRow/MeasureDpiButton
+@onready var _left_dpi_spin: SpinBox = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/MouseDpiRow/LeftDpiSpin
+@onready var _right_dpi_spin: SpinBox = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/MouseDpiRow/RightDpiSpin
+@onready var _dpi_info_label: Label = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/DpiInfoLabel
 @onready var _toggle_mode_btn: Button = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/ToggleModeButton
 @onready var _pause_coop_btn: Button = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/GameplayRow/CoopModeButton
 @onready var _pause_checkpoint_btn: Button = $UI/PauseMenu/CenterBox/Panel/Margin/VBox/GameplayRow/CheckpointModeButton
@@ -124,6 +156,17 @@ var _dyno_speedline_burst: float = 0.0
 @onready var _save_card_btn: Button = $UI/VictoryOverlay/CenterBox/Panel/Margin/VBox/SaveCardButton
 @onready var _climb_again_btn: Button = $UI/VictoryOverlay/CenterBox/Panel/Margin/VBox/ClimbAgainButton
 @onready var _victory_menu_btn: Button = $UI/VictoryOverlay/CenterBox/Panel/Margin/VBox/VictoryMenuButton
+
+# DPI Auto-Measure overlay nodes
+@onready var _dpi_measure_overlay: Control = $UI/DpiMeasureOverlay
+@onready var _dpi_measure_step_label: Label = $UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/StepLabel
+@onready var _dpi_measure_stats_label: Label = $UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/LiveStatsLabel
+@onready var _dpi_measure_left_bar: ProgressBar = $UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ProgressRow/LeftBox/LeftMeasureBar
+@onready var _dpi_measure_right_bar: ProgressBar = $UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ProgressRow/RightBox/RightMeasureBar
+@onready var _dpi_measure_target_spin: SpinBox = $UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/TargetRow/MeasureTargetDpiSpin
+@onready var _dpi_measure_confirm_btn: Button = $UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ActionRow/ConfirmStepButton
+@onready var _dpi_measure_reset_btn: Button = $UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ActionRow/ResetStepButton
+@onready var _dpi_measure_cancel_btn: Button = $UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ActionRow/CancelButton
 
 var _sfx_victory: AudioStreamWAV
 var _sfx_clutch: AudioStreamWAV
@@ -166,6 +209,7 @@ func _ready() -> void:
 	_populate_practice_sections()
 	_connect_signals()
 	_sync_sensitivity_sliders()
+	_sync_dpi_controls()
 	_refresh_mode_buttons()
 	_refresh_hat_ui()
 	_refresh_splits_ui()
@@ -253,6 +297,11 @@ func _process(delta: float) -> void:
 		_live_is_falling = false
 		_live_fall_drop_meters = 0.0
 		_live_fall_speed = 0.0
+		var ui_dt: float = clampf(delta, 0.001, 0.1)
+		if _dpi_measure_active:
+			_step_dpi_measure(ui_dt)
+		elif state == GameState.CALIBRATION:
+			_step_calibration(ui_dt)
 
 	if _toast_remaining > 0.0:
 		_toast_remaining -= real_dt
@@ -282,6 +331,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var key := event as InputEventKey
 	if not key.pressed or key.echo:
+		return
+
+	if _dpi_measure_active:
+		var focus_owner: Control = get_viewport().gui_get_focus_owner()
+		var editing_text: bool = focus_owner is LineEdit
+		if key.keycode == KEY_ESCAPE:
+			_close_dpi_measure(false)
+			get_viewport().set_input_as_handled()
+		elif not editing_text and (key.keycode == KEY_SPACE or key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER):
+			_confirm_dpi_measure_step()
+			get_viewport().set_input_as_handled()
+		elif not editing_text and key.keycode == KEY_R:
+			_reset_dpi_measure_step()
+			get_viewport().set_input_as_handled()
 		return
 
 	if key.keycode == KEY_ESCAPE:
@@ -451,6 +514,8 @@ func _connect_signals() -> void:
 		dmi.bridge_connection_changed.connect(_on_bridge_connection_changed)
 		dmi.input_mode_changed.connect(_on_input_mode_changed)
 		dmi.raw_device_activity.connect(_on_raw_device_activity)
+		if dmi.has_signal("dpi_settings_changed"):
+			dmi.connect("dpi_settings_changed", Callable(self, "_sync_dpi_controls"))
 		if dmi.has_signal("hand_motion"):
 			dmi.connect("hand_motion", Callable(self, "_on_hand_motion"))
 
@@ -498,6 +563,8 @@ func _connect_signals() -> void:
 
 	_start_coop_btn.pressed.connect(_on_toggle_coop_pressed)
 	_start_checkpoint_btn.pressed.connect(_on_toggle_checkpoint_pressed)
+	_cal_target_dpi_spin.value_changed.connect(_on_target_dpi_changed)
+	_cal_measure_dpi_btn.pressed.connect(_on_open_dpi_measure_pressed)
 	_cal_use_saved_btn.pressed.connect(_on_use_saved_pressed)
 	_cal_reset_btn.pressed.connect(_reset_calibration_wizard)
 	_cal_skip_btn.pressed.connect(_on_skip_to_fallback_pressed)
@@ -505,6 +572,11 @@ func _connect_signals() -> void:
 	_resume_btn.pressed.connect(func() -> void: _set_state(GameState.PLAYING))
 	_left_sens_slider.value_changed.connect(_on_left_sens_changed)
 	_right_sens_slider.value_changed.connect(_on_right_sens_changed)
+	_dpi_sync_toggle_btn.pressed.connect(_on_toggle_dpi_sync_pressed)
+	_target_dpi_spin.value_changed.connect(_on_target_dpi_changed)
+	_measure_dpi_btn.pressed.connect(_on_open_dpi_measure_pressed)
+	_left_dpi_spin.value_changed.connect(_on_left_dpi_changed)
+	_right_dpi_spin.value_changed.connect(_on_right_dpi_changed)
 	_toggle_mode_btn.pressed.connect(_on_toggle_mode_pressed)
 	_pause_coop_btn.pressed.connect(_on_toggle_coop_pressed)
 	_pause_checkpoint_btn.pressed.connect(_on_toggle_checkpoint_pressed)
@@ -518,9 +590,16 @@ func _connect_signals() -> void:
 	_climb_again_btn.pressed.connect(_on_climb_again_pressed)
 	_victory_menu_btn.pressed.connect(_enter_calibration)
 
+	_dpi_measure_target_spin.value_changed.connect(_on_target_dpi_changed)
+	_dpi_measure_confirm_btn.pressed.connect(_confirm_dpi_measure_step)
+	_dpi_measure_reset_btn.pressed.connect(_reset_dpi_measure_step)
+	_dpi_measure_cancel_btn.pressed.connect(func() -> void: _close_dpi_measure(false))
+
 
 func _set_state(new_state: GameState) -> void:
 	state = new_state
+	_dpi_measure_active = false
+	_dpi_measure_overlay.visible = false
 	_calibration_overlay.visible = (state == GameState.CALIBRATION)
 	_pause_menu.visible = (state == GameState.PAUSED)
 	_victory_overlay.visible = (state == GameState.VICTORY)
@@ -546,11 +625,13 @@ func _set_state(new_state: GameState) -> void:
 				_last_saved_pb_meters = records.best_height_meters
 				_refresh_wall_markers()
 		_sync_sensitivity_sliders()
+		_sync_dpi_controls()
 		_refresh_pause_mode_button()
 		_refresh_mode_buttons()
 		_refresh_hat_ui()
 		_section_option.select(clampi(current_section_index, 0, maxi(0, _section_option.item_count - 1)))
 	elif state == GameState.CALIBRATION:
+		_sync_dpi_controls()
 		_refresh_mode_buttons()
 		_refresh_calibration_ui()
 
@@ -562,13 +643,30 @@ func _enter_calibration() -> void:
 
 func _reset_calibration_wizard() -> void:
 	_cal_step = 1
-	_cal_motion.clear()
+	_cal_progress.clear()
+	_cal_frame_motion.clear()
+	_cal_last_move_sec.clear()
+	_cal_arm_remaining = CALIBRATION_ARM_DELAY_SEC
 	_cal_left_id = ""
 	_cal_left_name = ""
 	_cal_left_bar.max_value = CALIBRATION_MOTION_THRESHOLD
 	_cal_right_bar.max_value = CALIBRATION_MOTION_THRESHOLD
 	_cal_left_bar.value = 0.0
 	_cal_right_bar.value = 0.0
+	_refresh_calibration_ui()
+
+
+func _pause_calibration_briefly(duration_sec: float = CALIBRATION_UI_PAUSE_SEC) -> void:
+	if state != GameState.CALIBRATION:
+		return
+	_cal_progress.clear()
+	_cal_frame_motion.clear()
+	_cal_last_move_sec.clear()
+	_cal_arm_remaining = maxf(_cal_arm_remaining, duration_sec)
+	if _cal_step == 1:
+		_cal_left_bar.value = 0.0
+	else:
+		_cal_right_bar.value = 0.0
 	_refresh_calibration_ui()
 
 
@@ -592,56 +690,269 @@ func _refresh_calibration_ui() -> void:
 		_cal_bridge_status.add_theme_color_override("font_color", Color("fbbf24"))
 
 	if _cal_step == 1:
-		_cal_step_label.text = "Step 1/2: Shake or click the LEFT mouse"
-		_cal_feedback_label.text = "Wiggle your LEFT mouse until the teal bar fills (or click)."
+		_cal_step_label.text = "Step 1/2: Shake the LEFT mouse (~1 sec)"
+		if _cal_arm_remaining > 0.0:
+			_cal_feedback_label.text = "Release the right mouse – ready in %.1fs..." % _cal_arm_remaining
+		else:
+			_cal_feedback_label.text = "Shake your LEFT mouse steadily until the teal bar fills."
 		_cal_left_bar.value = clampf(_cal_left_bar.value, 0.0, CALIBRATION_MOTION_THRESHOLD)
 		_cal_right_bar.value = 0.0
 	else:
-		_cal_step_label.text = "Step 2/2: Shake or click the RIGHT mouse"
-		_cal_feedback_label.text = "Left locked: %s\nNow wiggle or click the RIGHT mouse!" % _cal_left_name
+		_cal_step_label.text = "Step 2/2: Shake the RIGHT mouse (~1 sec)"
+		if _cal_arm_remaining > 0.0:
+			_cal_feedback_label.text = "Left locked: %s\nGet ready for the RIGHT mouse (%.1fs)..." % [
+				_cal_left_name, _cal_arm_remaining
+			]
+		else:
+			_cal_feedback_label.text = "Left locked: %s\nNow shake the RIGHT mouse steadily until the orange bar fills!" % _cal_left_name
 		_cal_left_bar.value = CALIBRATION_MOTION_THRESHOLD
 
 	var saved_ready: bool = dmi != null and bool(dmi.has_saved_devices_connected())
 	_cal_use_saved_btn.visible = saved_ready
 	_cal_use_saved_btn.disabled = not saved_ready
+	_cal_measure_dpi_btn.disabled = not saved_ready
 
 
-func _on_raw_device_activity(device_id: String, device_name: String, delta: Vector2, button_pressed: bool) -> void:
-	if state != GameState.CALIBRATION:
+func _step_calibration(dt: float) -> void:
+	_cal_clock_sec += dt
+
+	# Pause calibration motion detection while typing into a SpinBox/LineEdit
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	if focus_owner is LineEdit:
+		_cal_frame_motion.clear()
 		return
 
-	var accum: float = float(_cal_motion.get(device_id, 0.0)) + delta.length()
-	_cal_motion[device_id] = accum
-
-	if _cal_step == 1:
-		_cal_left_bar.value = CALIBRATION_MOTION_THRESHOLD if button_pressed else clampf(accum, 0.0, CALIBRATION_MOTION_THRESHOLD)
-	elif _cal_step == 2 and device_id != _cal_left_id:
-		_cal_right_bar.value = CALIBRATION_MOTION_THRESHOLD if button_pressed else clampf(accum, 0.0, CALIBRATION_MOTION_THRESHOLD)
-
-	var triggered: bool = button_pressed or accum >= CALIBRATION_MOTION_THRESHOLD
-	if not triggered:
+	if _cal_arm_remaining > 0.0:
+		_cal_arm_remaining = maxf(0.0, _cal_arm_remaining - dt)
+		_cal_frame_motion.clear()
+		_refresh_calibration_ui()
 		return
 
+	# Integrate active motion with a per-second rate cap so high-DPI 1mm nudges can never instant-lock
+	for dev_id in _cal_frame_motion.keys():
+		var frame_dist: float = float(_cal_frame_motion[dev_id])
+		if frame_dist <= 0.0:
+			continue
+		var has_prev: bool = _cal_last_move_sec.has(dev_id)
+		var elapsed: float = (_cal_clock_sec - float(_cal_last_move_sec.get(dev_id, 0.0))) if has_prev else dt
+		var sample_dt: float = clampf(elapsed, 0.004, 0.08) if (has_prev and elapsed <= CALIBRATION_DECAY_GRACE_SEC) else minf(dt, 0.04)
+		var speed: float = frame_dist / maxf(sample_dt, 0.001)
+		if speed >= CALIBRATION_MIN_SPEED:
+			var speed_ratio: float = clampf((speed - CALIBRATION_MIN_SPEED) / CALIBRATION_FULL_SPEED_SPAN, 0.25, 1.0)
+			var gain: float = speed_ratio * CALIBRATION_MAX_FILL_RATE * sample_dt
+			_cal_progress[dev_id] = clampf(float(_cal_progress.get(dev_id, 0.0)) + gain, 0.0, CALIBRATION_MOTION_THRESHOLD)
+			_cal_last_move_sec[dev_id] = _cal_clock_sec
+	_cal_frame_motion.clear()
+
+	# Decay idle devices back to 0 so accidental bumps never accumulate over time
+	var best_progress: float = 0.0
+	var winner_id: String = ""
+	for dev_id in _cal_progress.keys():
+		var last_t: float = float(_cal_last_move_sec.get(dev_id, -10.0))
+		if (_cal_clock_sec - last_t) > CALIBRATION_DECAY_GRACE_SEC:
+			_cal_progress[dev_id] = maxf(0.0, float(_cal_progress[dev_id]) - CALIBRATION_DECAY_RATE * dt)
+
+		var prog: float = float(_cal_progress[dev_id])
+		if _cal_step == 1:
+			if prog > best_progress:
+				best_progress = prog
+			if prog >= CALIBRATION_MOTION_THRESHOLD and winner_id.is_empty():
+				winner_id = str(dev_id)
+		elif _cal_step == 2:
+			if str(dev_id) == _cal_left_id:
+				if prog >= CALIBRATION_WRONG_MOUSE_WARN_THRESHOLD:
+					var left_disp: String = str(_cal_device_names.get(dev_id, _cal_left_name))
+					_cal_feedback_label.text = "That was the left mouse again (%s).\nPlease shake the RIGHT mouse!" % left_disp
+					_cal_progress[dev_id] = 0.0
+			else:
+				if prog > best_progress:
+					best_progress = prog
+				if prog >= CALIBRATION_MOTION_THRESHOLD and winner_id.is_empty():
+					winner_id = str(dev_id)
+
 	if _cal_step == 1:
-		_cal_left_id = device_id
-		_cal_left_name = device_name
+		_cal_left_bar.value = clampf(best_progress, 0.0, CALIBRATION_MOTION_THRESHOLD)
+		_cal_right_bar.value = 0.0
+	else:
+		_cal_left_bar.value = CALIBRATION_MOTION_THRESHOLD
+		_cal_right_bar.value = clampf(best_progress, 0.0, CALIBRATION_MOTION_THRESHOLD)
+
+	if winner_id.is_empty():
+		return
+
+	var winner_name: String = str(_cal_device_names.get(winner_id, winner_id))
+	if _cal_step == 1:
+		_cal_left_id = winner_id
+		_cal_left_name = winner_name
 		_cal_step = 2
-		_cal_motion.clear()
+		_cal_progress.clear()
+		_cal_frame_motion.clear()
+		_cal_last_move_sec.clear()
+		_cal_arm_remaining = CALIBRATION_STEP_DELAY_SEC
 		_cal_left_bar.value = CALIBRATION_MOTION_THRESHOLD
 		_cal_right_bar.value = 0.0
 		_refresh_calibration_ui()
 	elif _cal_step == 2:
-		if device_id == _cal_left_id:
-			_cal_feedback_label.text = "That was the left mouse again (%s).\nPlease shake or click the RIGHT mouse!" % device_name
-			_cal_motion[device_id] = 0.0
-			return
 		_cal_right_bar.value = CALIBRATION_MOTION_THRESHOLD
 		var dmi := _dmi()
 		if dmi != null:
-			dmi.set_calibration(_cal_left_id, device_id)
+			dmi.set_calibration(_cal_left_id, winner_id)
 			dmi.set_manual_fallback(false)
 		_restart_climb()
 		_show_toast("Calibration complete – Good luck!")
+
+
+func _on_raw_device_activity(device_id: String, device_name: String, delta: Vector2, button_pressed: bool) -> void:
+	_cal_device_names[device_id] = device_name
+
+	if _dpi_measure_active:
+		if _dpi_measure_arm_remaining > 0.0 or button_pressed:
+			return
+		var dmi := _dmi()
+		if dmi == null:
+			return
+		if _dpi_measure_step == 1 and device_id == str(dmi.left_device_id):
+			_dpi_measure_left_vec += delta
+			_refresh_dpi_measure_ui()
+		elif _dpi_measure_step == 2 and device_id == str(dmi.right_device_id):
+			_dpi_measure_right_vec += delta
+			_refresh_dpi_measure_ui()
+		return
+
+	if state != GameState.CALIBRATION:
+		return
+
+	# Ignore single clicks and motion during arming cooldown so clicking UI buttons never triggers calibration
+	if _cal_arm_remaining > 0.0 or button_pressed:
+		return
+	if delta == Vector2.ZERO:
+		return
+
+	_cal_frame_motion[device_id] = float(_cal_frame_motion.get(device_id, 0.0)) + delta.length()
+
+
+func _open_dpi_measure() -> void:
+	var dmi := _dmi()
+	if dmi == null or not bool(dmi.has_saved_devices_connected()):
+		_show_toast("Connect & calibrate both mice first to auto-measure DPI")
+		return
+	_dpi_measure_return_state = state
+	_dpi_measure_active = true
+	_dpi_measure_step = 1
+	_dpi_measure_arm_remaining = DPI_MEASURE_ARM_DELAY_SEC
+	_dpi_measure_left_vec = Vector2.ZERO
+	_dpi_measure_right_vec = Vector2.ZERO
+	_dpi_measure_left_counts = 0.0
+	_calibration_overlay.visible = false
+	_pause_menu.visible = false
+	_dpi_measure_overlay.visible = true
+	get_viewport().gui_release_focus()
+	_sync_dpi_controls()
+	_refresh_dpi_measure_ui()
+
+
+func _close_dpi_measure(applied: bool) -> void:
+	_dpi_measure_active = false
+	_dpi_measure_overlay.visible = false
+	_calibration_overlay.visible = (_dpi_measure_return_state == GameState.CALIBRATION)
+	_pause_menu.visible = (_dpi_measure_return_state == GameState.PAUSED)
+	if _dpi_measure_return_state == GameState.CALIBRATION:
+		_pause_calibration_briefly(CALIBRATION_ARM_DELAY_SEC)
+	_sync_dpi_controls()
+	if not applied:
+		_show_toast("DPI Auto-Measure cancelled")
+
+
+func _step_dpi_measure(dt: float) -> void:
+	if _dpi_measure_arm_remaining > 0.0:
+		_dpi_measure_arm_remaining = maxf(0.0, _dpi_measure_arm_remaining - dt)
+		_refresh_dpi_measure_ui()
+
+
+func _reset_dpi_measure_step() -> void:
+	if not _dpi_measure_active:
+		return
+	if _dpi_measure_step == 1:
+		_dpi_measure_left_vec = Vector2.ZERO
+	else:
+		_dpi_measure_right_vec = Vector2.ZERO
+	_dpi_measure_arm_remaining = 0.35
+	get_viewport().gui_release_focus()
+	_refresh_dpi_measure_ui()
+
+
+func _confirm_dpi_measure_step() -> void:
+	if not _dpi_measure_active or _dpi_measure_arm_remaining > 0.0:
+		return
+	var dmi := _dmi()
+	if dmi == null:
+		_close_dpi_measure(false)
+		return
+
+	if _dpi_measure_step == 1:
+		var dist_l: float = _dpi_measure_left_vec.length()
+		if dist_l < DPI_MEASURE_MIN_COUNTS:
+			_show_toast("Slide the LEFT mouse further (~10 cm / 4 in) before locking!")
+			return
+		_dpi_measure_left_counts = dist_l
+		_dpi_measure_step = 2
+		_dpi_measure_right_vec = Vector2.ZERO
+		_dpi_measure_arm_remaining = DPI_MEASURE_ARM_DELAY_SEC
+		get_viewport().gui_release_focus()
+		_refresh_dpi_measure_ui()
+	else:
+		var dist_r: float = _dpi_measure_right_vec.length()
+		if dist_r < DPI_MEASURE_MIN_COUNTS:
+			_show_toast("Slide the RIGHT mouse further (~10 cm / 4 in) before locking!")
+			return
+		var est_left_dpi: float = float(dmi.estimate_dpi_from_counts(_dpi_measure_left_counts))
+		var est_right_dpi: float = float(dmi.estimate_dpi_from_counts(dist_r))
+		dmi.set_dpi_sync_settings(true, float(dmi.target_dpi), est_left_dpi, est_right_dpi)
+		_close_dpi_measure(true)
+		_show_toast(
+			"Synced both mice to %d DPI! (L: %d DPI, R: %d DPI)" % [
+				int(round(float(dmi.target_dpi))),
+				int(round(est_left_dpi)),
+				int(round(est_right_dpi)),
+			],
+			3.4
+		)
+
+
+func _refresh_dpi_measure_ui() -> void:
+	if not _dpi_measure_active:
+		return
+	var dmi := _dmi()
+	var left_counts: float = _dpi_measure_left_vec.length() if _dpi_measure_step == 1 else _dpi_measure_left_counts
+	var right_counts: float = _dpi_measure_right_vec.length()
+	var left_est: int = int(round(float(dmi.estimate_dpi_from_counts(left_counts)))) if (dmi != null and left_counts >= DPI_MEASURE_MIN_COUNTS) else 0
+	var right_est: int = int(round(float(dmi.estimate_dpi_from_counts(right_counts)))) if (dmi != null and right_counts >= DPI_MEASURE_MIN_COUNTS) else 0
+
+	_dpi_measure_left_bar.value = clampf(left_counts, 0.0, _dpi_measure_left_bar.max_value)
+	_dpi_measure_right_bar.value = clampf(right_counts, 0.0, _dpi_measure_right_bar.max_value)
+
+	if _dpi_measure_step == 1:
+		_dpi_measure_step_label.text = "Step 1/2: Slide LEFT mouse straight 10 cm (4 in), then press SPACE"
+		_dpi_measure_confirm_btn.text = "Lock Left (Space)"
+		if _dpi_measure_arm_remaining > 0.0:
+			_dpi_measure_stats_label.text = "Get ready... (%.1fs)" % _dpi_measure_arm_remaining
+		elif left_est > 0:
+			_dpi_measure_stats_label.text = "Left travel: %d counts (est. %d DPI) — press SPACE to lock" % [int(round(left_counts)), left_est]
+		else:
+			_dpi_measure_stats_label.text = "Left travel: %d counts — slide straight 10 cm (4 in)" % int(round(left_counts))
+	else:
+		_dpi_measure_step_label.text = "Step 2/2: Slide RIGHT mouse the SAME 10 cm, then press SPACE"
+		_dpi_measure_confirm_btn.text = "Lock Right & Sync (Space)"
+		if _dpi_measure_arm_remaining > 0.0:
+			_dpi_measure_stats_label.text = "Left locked (~%d DPI) · Get ready for RIGHT mouse (%.1fs)..." % [left_est, _dpi_measure_arm_remaining]
+		elif right_est > 0:
+			_dpi_measure_stats_label.text = "Left: ~%d DPI | Right travel: %d counts (est. %d DPI) — press SPACE" % [
+				left_est, int(round(right_counts)), right_est
+			]
+		else:
+			_dpi_measure_stats_label.text = "Left: ~%d DPI | Right travel: %d counts — slide same distance" % [
+				left_est, int(round(right_counts))
+			]
 
 
 func _on_hand_motion(hand: StringName, delta: Vector2) -> void:
@@ -685,11 +996,13 @@ func _on_toggle_mode_pressed() -> void:
 
 func _on_toggle_coop_pressed() -> void:
 	set_coop_mode(not coop_tracker.enabled)
+	_pause_calibration_briefly()
 	_show_toast("2-Player Co-op ON (P1 Left / P2 Right)" if coop_tracker.enabled else "Solo Mode (2 Mice)")
 
 
 func _on_toggle_checkpoint_pressed() -> void:
 	set_checkpoint_mode(not checkpoint_mode)
+	_pause_calibration_briefly()
 	_show_toast("Checkpoint Mode ON (Bells & Stages save!)" if checkpoint_mode else "★ Purist Mode (No Checkpoints)")
 
 
@@ -1114,6 +1427,7 @@ func _on_bridge_connection_changed(_connected: bool) -> void:
 		_refresh_calibration_ui()
 	elif state == GameState.PAUSED:
 		_refresh_pause_mode_button()
+		_sync_dpi_controls()
 
 
 func _on_input_mode_changed(_mode: int) -> void:
@@ -1125,6 +1439,7 @@ func _on_left_sens_changed(val: float) -> void:
 	if dmi != null:
 		dmi.set_left_sensitivity(val)
 	_left_sens_value.text = "%.2fx" % val
+	_sync_dpi_controls()
 
 
 func _on_right_sens_changed(val: float) -> void:
@@ -1132,6 +1447,7 @@ func _on_right_sens_changed(val: float) -> void:
 	if dmi != null:
 		dmi.set_right_sensitivity(val)
 	_right_sens_value.text = "%.2fx" % val
+	_sync_dpi_controls()
 
 
 func _sync_sensitivity_sliders() -> void:
@@ -1142,6 +1458,87 @@ func _sync_sensitivity_sliders() -> void:
 	_left_sens_value.text = "%.2fx" % float(dmi.left_sensitivity)
 	_right_sens_slider.set_value_no_signal(float(dmi.right_sensitivity))
 	_right_sens_value.text = "%.2fx" % float(dmi.right_sensitivity)
+
+
+func _on_toggle_dpi_sync_pressed() -> void:
+	var dmi := _dmi()
+	if dmi == null:
+		return
+	var next_enabled: bool = not bool(dmi.dpi_sync_enabled)
+	dmi.set_dpi_sync_enabled(next_enabled)
+	_sync_dpi_controls()
+	_show_toast("DPI Sync ON (%d DPI)" % int(round(float(dmi.target_dpi))) if next_enabled else "DPI Sync OFF")
+
+
+func _on_target_dpi_changed(val: float) -> void:
+	var dmi := _dmi()
+	if dmi == null:
+		return
+	dmi.set_target_dpi(val)
+	_pause_calibration_briefly()
+	_sync_dpi_controls()
+
+
+func _on_left_dpi_changed(val: float) -> void:
+	var dmi := _dmi()
+	if dmi == null:
+		return
+	dmi.set_left_mouse_dpi(val)
+	_sync_dpi_controls()
+
+
+func _on_right_dpi_changed(val: float) -> void:
+	var dmi := _dmi()
+	if dmi == null:
+		return
+	dmi.set_right_mouse_dpi(val)
+	_sync_dpi_controls()
+
+
+func _on_open_dpi_measure_pressed() -> void:
+	_open_dpi_measure()
+
+
+func _sync_dpi_controls() -> void:
+	var dmi := _dmi()
+	if dmi == null:
+		return
+	var sync_on: bool = bool(dmi.dpi_sync_enabled)
+	var t_dpi: float = float(dmi.target_dpi)
+	var l_dpi: float = float(dmi.left_mouse_dpi)
+	var r_dpi: float = float(dmi.right_mouse_dpi)
+
+	if _dpi_sync_toggle_btn != null:
+		_dpi_sync_toggle_btn.text = "DPI Sync: ON" if sync_on else "DPI Sync: OFF"
+	if _target_dpi_spin != null:
+		_target_dpi_spin.set_value_no_signal(t_dpi)
+		_target_dpi_spin.editable = sync_on
+	if _cal_target_dpi_spin != null:
+		_cal_target_dpi_spin.set_value_no_signal(t_dpi)
+	if _dpi_measure_target_spin != null:
+		_dpi_measure_target_spin.set_value_no_signal(t_dpi)
+	if _left_dpi_spin != null:
+		_left_dpi_spin.set_value_no_signal(l_dpi)
+		_left_dpi_spin.editable = sync_on
+	if _right_dpi_spin != null:
+		_right_dpi_spin.set_value_no_signal(r_dpi)
+		_right_dpi_spin.editable = sync_on
+	if _measure_dpi_btn != null:
+		_measure_dpi_btn.disabled = not bool(dmi.has_saved_devices_connected())
+	if _cal_measure_dpi_btn != null:
+		_cal_measure_dpi_btn.disabled = not bool(dmi.has_saved_devices_connected())
+	if _dpi_info_label != null:
+		if sync_on:
+			_dpi_info_label.text = "Synced to %d DPI (Effective scale — L: %.2fx · R: %.2fx)" % [
+				int(round(t_dpi)),
+				float(dmi.get_effective_left_scale()),
+				float(dmi.get_effective_right_scale()),
+			]
+		else:
+			_dpi_info_label.text = "DPI Sync OFF — using raw mouse counts × sensitivity (L: %.2fx · R: %.2fx)" % [
+				float(dmi.left_sensitivity),
+				float(dmi.right_sensitivity),
+			]
 
 
 func _refresh_pause_mode_button() -> void:
@@ -1469,6 +1866,8 @@ func _setup_visual_polish() -> void:
 		(_pause_menu as ColorRect).color = Color(0.07, 0.05, 0.04, 0.74)
 	if _victory_overlay is ColorRect:
 		(_victory_overlay as ColorRect).color = Color(0.07, 0.05, 0.04, 0.78)
+	if _dpi_measure_overlay is ColorRect:
+		(_dpi_measure_overlay as ColorRect).color = Color(0.07, 0.05, 0.04, 0.82)
 
 	# Add atmospheric vignette, warm overhead light, paper grain & comic speedlines below HUD
 	_atmosphere = AtmosphereOverlay.new()

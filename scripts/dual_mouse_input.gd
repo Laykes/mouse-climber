@@ -13,6 +13,7 @@ signal raw_device_activity(device_id: String, device_name: String, delta: Vector
 signal hand_motion(hand: StringName, delta: Vector2)
 signal hand_grab_changed(hand: StringName, pressed: bool)
 signal calibration_changed(left_id: String, right_id: String)
+signal dpi_settings_changed()
 
 const UDP_PORT: int = 4242
 const BRIDGE_TIMEOUT_SEC: float = 2.0
@@ -21,6 +22,15 @@ const BRIDGE_BASE_SCALE: float = 0.35
 const FALLBACK_BASE_SCALE: float = 0.85
 const KEYBOARD_HAND_SPEED: float = 420.0
 const MAX_PACKETS_PER_FRAME: int = 256
+const DEFAULT_DPI: float = 800.0
+const MIN_DPI: float = 100.0
+const MAX_DPI: float = 20000.0
+const MIN_TARGET_DPI: float = 200.0
+const MAX_TARGET_DPI: float = 6400.0
+const MIN_DPI_SCALE: float = 0.05
+const MAX_DPI_SCALE: float = 8.0
+const CM_PER_INCH: float = 2.54
+const DPI_MEASURE_REFERENCE_CM: float = 10.0
 
 var input_mode: InputMode = InputMode.FALLBACK
 var manual_fallback: bool = false
@@ -34,6 +44,12 @@ var left_device_id: String = ""
 var right_device_id: String = ""
 var left_sensitivity: float = 1.0
 var right_sensitivity: float = 1.0
+var dpi_sync_enabled: bool = true
+var target_dpi: float = DEFAULT_DPI
+var left_mouse_dpi: float = DEFAULT_DPI
+var right_mouse_dpi: float = DEFAULT_DPI
+## Dictionary mapping device_id (String) -> configured/measured hardware DPI (float)
+var device_dpi_profiles: Dictionary = {}
 
 var _udp: PacketPeerUDP = PacketPeerUDP.new()
 var _udp_bound: bool = false
@@ -283,11 +299,11 @@ func process_packet_dict(pkt: Dictionary) -> void:
 
 			if input_mode == InputMode.BRIDGE and gameplay_input_enabled:
 				if dev_id == left_device_id:
-					var scaled_l: Vector2 = raw_vec * BRIDGE_BASE_SCALE * left_sensitivity
+					var scaled_l: Vector2 = raw_vec * BRIDGE_BASE_SCALE * get_effective_left_scale()
 					_left_delta += scaled_l
 					hand_motion.emit(&"left", scaled_l)
 				elif dev_id == right_device_id:
-					var scaled_r: Vector2 = raw_vec * BRIDGE_BASE_SCALE * right_sensitivity
+					var scaled_r: Vector2 = raw_vec * BRIDGE_BASE_SCALE * get_effective_right_scale()
 					_right_delta += scaled_r
 					hand_motion.emit(&"right", scaled_r)
 		"b":
@@ -354,23 +370,33 @@ func reset_hand_states() -> void:
 
 func set_left_device(dev_id: String) -> void:
 	left_device_id = dev_id
+	var dpi_updated: bool = _apply_saved_device_dpi(left_device_id, &"left")
 	save_config()
 	calibration_changed.emit(left_device_id, right_device_id)
+	if dpi_updated:
+		dpi_settings_changed.emit()
 	_recompute_input_mode()
 
 
 func set_right_device(dev_id: String) -> void:
 	right_device_id = dev_id
+	var dpi_updated: bool = _apply_saved_device_dpi(right_device_id, &"right")
 	save_config()
 	calibration_changed.emit(left_device_id, right_device_id)
+	if dpi_updated:
+		dpi_settings_changed.emit()
 	_recompute_input_mode()
 
 
 func set_calibration(left_id: String, right_id: String) -> void:
 	left_device_id = left_id
 	right_device_id = right_id
+	var left_updated: bool = _apply_saved_device_dpi(left_device_id, &"left")
+	var right_updated: bool = _apply_saved_device_dpi(right_device_id, &"right")
 	save_config()
 	calibration_changed.emit(left_device_id, right_device_id)
+	if left_updated or right_updated:
+		dpi_settings_changed.emit()
 	_recompute_input_mode()
 
 
@@ -407,6 +433,108 @@ func set_left_sensitivity(value: float) -> void:
 func set_right_sensitivity(value: float) -> void:
 	right_sensitivity = clampf(value, 0.1, 3.0)
 	save_config()
+
+
+func set_dpi_sync_enabled(enabled: bool) -> void:
+	if dpi_sync_enabled == enabled:
+		return
+	dpi_sync_enabled = enabled
+	save_config()
+	dpi_settings_changed.emit()
+
+
+func set_target_dpi(dpi: float) -> void:
+	var clamped: float = clampf(dpi, MIN_TARGET_DPI, MAX_TARGET_DPI)
+	if is_equal_approx(target_dpi, clamped):
+		return
+	target_dpi = clamped
+	save_config()
+	dpi_settings_changed.emit()
+
+
+func set_left_mouse_dpi(dpi: float) -> void:
+	var clamped: float = clampf(dpi, MIN_DPI, MAX_DPI)
+	var changed: bool = not is_equal_approx(left_mouse_dpi, clamped)
+	left_mouse_dpi = clamped
+	if not left_device_id.is_empty():
+		device_dpi_profiles[left_device_id] = clamped
+	save_config()
+	if changed:
+		dpi_settings_changed.emit()
+
+
+func set_right_mouse_dpi(dpi: float) -> void:
+	var clamped: float = clampf(dpi, MIN_DPI, MAX_DPI)
+	var changed: bool = not is_equal_approx(right_mouse_dpi, clamped)
+	right_mouse_dpi = clamped
+	if not right_device_id.is_empty():
+		device_dpi_profiles[right_device_id] = clamped
+	save_config()
+	if changed:
+		dpi_settings_changed.emit()
+
+
+func set_dpi_sync_settings(
+	enabled: bool,
+	new_target_dpi: float,
+	new_left_dpi: float,
+	new_right_dpi: float
+) -> void:
+	dpi_sync_enabled = enabled
+	target_dpi = clampf(new_target_dpi, MIN_TARGET_DPI, MAX_TARGET_DPI)
+	left_mouse_dpi = clampf(new_left_dpi, MIN_DPI, MAX_DPI)
+	right_mouse_dpi = clampf(new_right_dpi, MIN_DPI, MAX_DPI)
+	if not left_device_id.is_empty():
+		device_dpi_profiles[left_device_id] = left_mouse_dpi
+	if not right_device_id.is_empty():
+		device_dpi_profiles[right_device_id] = right_mouse_dpi
+	save_config()
+	dpi_settings_changed.emit()
+
+
+func get_left_dpi_scale() -> float:
+	if not dpi_sync_enabled:
+		return 1.0
+	return clampf(target_dpi / maxf(left_mouse_dpi, MIN_DPI), MIN_DPI_SCALE, MAX_DPI_SCALE)
+
+
+func get_right_dpi_scale() -> float:
+	if not dpi_sync_enabled:
+		return 1.0
+	return clampf(target_dpi / maxf(right_mouse_dpi, MIN_DPI), MIN_DPI_SCALE, MAX_DPI_SCALE)
+
+
+func get_effective_left_scale() -> float:
+	return left_sensitivity * get_left_dpi_scale()
+
+
+func get_effective_right_scale() -> float:
+	return right_sensitivity * get_right_dpi_scale()
+
+
+func estimate_dpi_from_counts(
+	raw_counts: float,
+	distance_cm: float = DPI_MEASURE_REFERENCE_CM
+) -> float:
+	var inches: float = maxf(distance_cm / CM_PER_INCH, 0.1)
+	var estimated: float = raw_counts / inches
+	var rounded: float = round(estimated / 10.0) * 10.0
+	return clampf(rounded, MIN_DPI, MAX_DPI)
+
+
+func _apply_saved_device_dpi(dev_id: String, hand: StringName) -> bool:
+	if dev_id.is_empty() or not device_dpi_profiles.has(dev_id):
+		return false
+	var saved_dpi: float = clampf(float(device_dpi_profiles[dev_id]), MIN_DPI, MAX_DPI)
+	if hand == &"left":
+		if is_equal_approx(left_mouse_dpi, saved_dpi):
+			return false
+		left_mouse_dpi = saved_dpi
+		return true
+	if is_equal_approx(right_mouse_dpi, saved_dpi):
+		return false
+	right_mouse_dpi = saved_dpi
+	return true
 
 
 func set_manual_fallback(enabled: bool) -> void:
@@ -463,6 +591,14 @@ func save_config() -> void:
 	cfg.set_value("devices", "right_id", right_device_id)
 	cfg.set_value("sensitivity", "left", left_sensitivity)
 	cfg.set_value("sensitivity", "right", right_sensitivity)
+	cfg.set_value("dpi", "sync_enabled", dpi_sync_enabled)
+	cfg.set_value("dpi", "target_dpi", target_dpi)
+	cfg.set_value("dpi", "left_dpi", left_mouse_dpi)
+	cfg.set_value("dpi", "right_dpi", right_mouse_dpi)
+	for dev_id in device_dpi_profiles.keys():
+		var key: String = str(dev_id)
+		if not key.is_empty():
+			cfg.set_value("device_dpi", key, clampf(float(device_dpi_profiles[dev_id]), MIN_DPI, MAX_DPI))
 	cfg.save(CONFIG_PATH)
 
 
@@ -474,6 +610,14 @@ func load_config() -> void:
 	right_device_id = str(cfg.get_value("devices", "right_id", ""))
 	left_sensitivity = clampf(float(cfg.get_value("sensitivity", "left", 1.0)), 0.1, 3.0)
 	right_sensitivity = clampf(float(cfg.get_value("sensitivity", "right", 1.0)), 0.1, 3.0)
+	dpi_sync_enabled = bool(cfg.get_value("dpi", "sync_enabled", true))
+	target_dpi = clampf(float(cfg.get_value("dpi", "target_dpi", DEFAULT_DPI)), MIN_TARGET_DPI, MAX_TARGET_DPI)
+	left_mouse_dpi = clampf(float(cfg.get_value("dpi", "left_dpi", DEFAULT_DPI)), MIN_DPI, MAX_DPI)
+	right_mouse_dpi = clampf(float(cfg.get_value("dpi", "right_dpi", DEFAULT_DPI)), MIN_DPI, MAX_DPI)
+	device_dpi_profiles.clear()
+	if cfg.has_section("device_dpi"):
+		for key in cfg.get_section_keys("device_dpi"):
+			device_dpi_profiles[key] = clampf(float(cfg.get_value("device_dpi", key, DEFAULT_DPI)), MIN_DPI, MAX_DPI)
 
 
 func _recompute_input_mode() -> void:

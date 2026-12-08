@@ -273,7 +273,7 @@ autowrap_mode = 2
 [node name="StepPromptLabel" type="Label" parent="UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
-text = "Step 1/2: Shake or click the LEFT mouse"
+text = "Step 1/2: Shake the LEFT mouse (~1 sec)"
 horizontal_alignment = 1
 autowrap_mode = 2
 
@@ -299,13 +299,13 @@ theme_override_constants/separation = 4
 layout_mode = 2
 theme_override_colors/font_color = Color(0.18, 0.83, 0.75, 1)
 theme_override_font_sizes/font_size = 13
-text = "Left Mouse (Wiggle!)"
+text = "Left Mouse (Shake!)"
 horizontal_alignment = 1
 
 [node name="LeftCalBar" type="ProgressBar" parent="UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/CalProgressRow/LeftCalBox"]
 custom_minimum_size = Vector2(0, 16)
 layout_mode = 2
-max_value = 35.0
+max_value = 100.0
 show_percentage = false
 
 [node name="RightCalBox" type="VBoxContainer" parent="UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/CalProgressRow"]
@@ -317,13 +317,13 @@ theme_override_constants/separation = 4
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.57, 0.24, 1)
 theme_override_font_sizes/font_size = 13
-text = "Right Mouse (Wiggle!)"
+text = "Right Mouse (Shake!)"
 horizontal_alignment = 1
 
 [node name="RightCalBar" type="ProgressBar" parent="UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/CalProgressRow/RightCalBox"]
 custom_minimum_size = Vector2(0, 16)
 layout_mode = 2
-max_value = 35.0
+max_value = 100.0
 show_percentage = false
 
 [node name="ModeTogglesRow" type="HBoxContainer" parent="UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox"]
@@ -342,6 +342,31 @@ custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "★ Purist (No Checkpoints)"
+
+[node name="CalDpiRow" type="HBoxContainer" parent="UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="CalDpiTitle" type="Label" parent="UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/CalDpiRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Target Sync DPI:"
+
+[node name="CalTargetDpiSpin" type="SpinBox" parent="UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/CalDpiRow"]
+custom_minimum_size = Vector2(132, 34)
+layout_mode = 2
+min_value = 200.0
+max_value = 6400.0
+step = 50.0
+value = 800.0
+suffix = " DPI"
+
+[node name="CalMeasureDpiButton" type="Button" parent="UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox/CalDpiRow"]
+custom_minimum_size = Vector2(0, 34)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Auto-Measure DPI"
 
 [node name="ButtonRow" type="HBoxContainer" parent="UI/CalibrationOverlay/CenterBox/Panel/Margin/VBox"]
 layout_mode = 2
@@ -382,19 +407,19 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Panel" type="PanelContainer" parent="UI/PauseMenu/CenterBox"]
-custom_minimum_size = Vector2(560, 0)
+custom_minimum_size = Vector2(600, 0)
 layout_mode = 2
 
 [node name="Margin" type="MarginContainer" parent="UI/PauseMenu/CenterBox/Panel"]
 layout_mode = 2
-theme_override_constants/margin_left = 28
-theme_override_constants/margin_top = 22
-theme_override_constants/margin_right = 28
-theme_override_constants/margin_bottom = 22
+theme_override_constants/margin_left = 26
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 26
+theme_override_constants/margin_bottom = 18
 
 [node name="VBox" type="VBoxContainer" parent="UI/PauseMenu/CenterBox/Panel/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 7
 
 [node name="TitleLabel" type="Label" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox"]
 layout_mode = 2
@@ -403,7 +428,7 @@ text = "Pause & Settings"
 horizontal_alignment = 1
 
 [node name="ResumeButton" type="Button" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox"]
-custom_minimum_size = Vector2(0, 38)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 text = "Resume (ESC)"
 
@@ -455,8 +480,79 @@ layout_mode = 2
 text = "1.00x"
 horizontal_alignment = 2
 
+[node name="DpiSyncRow" type="HBoxContainer" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="DpiSyncToggleButton" type="Button" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/DpiSyncRow"]
+custom_minimum_size = Vector2(138, 32)
+layout_mode = 2
+text = "DPI Sync: ON"
+
+[node name="TargetDpiTitle" type="Label" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/DpiSyncRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Target:"
+
+[node name="TargetDpiSpin" type="SpinBox" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/DpiSyncRow"]
+custom_minimum_size = Vector2(132, 32)
+layout_mode = 2
+min_value = 200.0
+max_value = 6400.0
+step = 50.0
+value = 800.0
+suffix = " DPI"
+
+[node name="MeasureDpiButton" type="Button" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/DpiSyncRow"]
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Auto-Measure"
+
+[node name="MouseDpiRow" type="HBoxContainer" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="LeftDpiTitle" type="Label" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/MouseDpiRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.18, 0.83, 0.75, 1)
+theme_override_font_sizes/font_size = 14
+text = "Left Mouse DPI:"
+
+[node name="LeftDpiSpin" type="SpinBox" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/MouseDpiRow"]
+custom_minimum_size = Vector2(118, 32)
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 100.0
+max_value = 20000.0
+step = 50.0
+value = 800.0
+
+[node name="RightDpiTitle" type="Label" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/MouseDpiRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.57, 0.24, 1)
+theme_override_font_sizes/font_size = 14
+text = "Right Mouse DPI:"
+
+[node name="RightDpiSpin" type="SpinBox" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/MouseDpiRow"]
+custom_minimum_size = Vector2(118, 32)
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 100.0
+max_value = 20000.0
+step = 50.0
+value = 800.0
+
+[node name="DpiInfoLabel" type="Label" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.74, 0.86, 0.94, 0.9)
+theme_override_font_sizes/font_size = 12
+text = "Synced to 800 DPI (Scale — L: 1.00x · R: 1.00x)"
+horizontal_alignment = 1
+autowrap_mode = 2
+
 [node name="ToggleModeButton" type="Button" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 text = "Switch Input Mode (F1)"
 
@@ -465,13 +561,13 @@ layout_mode = 2
 theme_override_constants/separation = 10
 
 [node name="CoopModeButton" type="Button" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/GameplayRow"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Co-op: OFF (Solo)"
 
 [node name="CheckpointModeButton" type="Button" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/GameplayRow"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Rules: ★ Purist"
@@ -481,13 +577,13 @@ layout_mode = 2
 theme_override_constants/separation = 10
 
 [node name="HatCycleButton" type="Button" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/CosmeticsRow"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Hat: Hard Hat (1/5)"
 
 [node name="GhostToggleButton" type="Button" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/CosmeticsRow"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "PB Ghost: ON"
@@ -501,7 +597,7 @@ horizontal_alignment = 1
 autowrap_mode = 2
 
 [node name="RecalibrateButton" type="Button" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 text = "Recalibrate Mice"
 
@@ -514,12 +610,12 @@ layout_mode = 2
 size_flags_horizontal = 3
 
 [node name="JumpSectionButton" type="Button" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox/PracticeRow"]
-custom_minimum_size = Vector2(130, 36)
+custom_minimum_size = Vector2(130, 34)
 layout_mode = 2
 text = "Practice Stage"
 
 [node name="BackToStartButton" type="Button" parent="UI/PauseMenu/CenterBox/Panel/Margin/VBox"]
-custom_minimum_size = Vector2(0, 36)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 text = "Back to Start"
 
@@ -584,3 +680,145 @@ text = "Climb Again"
 custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 text = "Calibration / Start"
+
+[node name="DpiMeasureOverlay" type="ColorRect" parent="UI"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.08, 0.13, 0.84)
+
+[node name="CenterBox" type="CenterContainer" parent="UI/DpiMeasureOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="UI/DpiMeasureOverlay/CenterBox"]
+custom_minimum_size = Vector2(580, 0)
+layout_mode = 2
+
+[node name="Margin" type="MarginContainer" parent="UI/DpiMeasureOverlay/CenterBox/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 24
+
+[node name="VBox" type="VBoxContainer" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TitleLabel" type="Label" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "DPI Auto-Measure & Sync"
+horizontal_alignment = 1
+
+[node name="DescLabel" type="Label" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.84, 0.88, 0.94, 0.92)
+theme_override_font_sizes/font_size = 14
+text = "Slide each mouse the SAME straight distance (recommended: 10 cm / 4 in) to measure & synchronize both mice to your Target DPI."
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="StepLabel" type="Label" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.99, 0.88, 0.35, 1)
+theme_override_font_sizes/font_size = 18
+text = "Step 1/2: Slide LEFT mouse straight 10 cm, then press SPACE"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="LiveStatsLabel" type="Label" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Left travel: 0 counts (est. -- DPI)"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="ProgressRow" type="HBoxContainer" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="LeftBox" type="VBoxContainer" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ProgressRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="LeftTitle" type="Label" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ProgressRow/LeftBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.18, 0.83, 0.75, 1)
+theme_override_font_sizes/font_size = 13
+text = "Left Mouse Travel"
+horizontal_alignment = 1
+
+[node name="LeftMeasureBar" type="ProgressBar" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ProgressRow/LeftBox"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+max_value = 3200.0
+show_percentage = false
+
+[node name="RightBox" type="VBoxContainer" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ProgressRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="RightTitle" type="Label" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ProgressRow/RightBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.57, 0.24, 1)
+theme_override_font_sizes/font_size = 13
+text = "Right Mouse Travel"
+horizontal_alignment = 1
+
+[node name="RightMeasureBar" type="ProgressBar" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ProgressRow/RightBox"]
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+max_value = 3200.0
+show_percentage = false
+
+[node name="TargetRow" type="HBoxContainer" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="TargetTitle" type="Label" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/TargetRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Target Sync DPI:"
+
+[node name="MeasureTargetDpiSpin" type="SpinBox" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/TargetRow"]
+custom_minimum_size = Vector2(140, 34)
+layout_mode = 2
+min_value = 200.0
+max_value = 6400.0
+step = 50.0
+value = 800.0
+suffix = " DPI"
+
+[node name="ActionRow" type="HBoxContainer" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ConfirmStepButton" type="Button" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ActionRow"]
+custom_minimum_size = Vector2(0, 38)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Lock Left (Space)"
+
+[node name="ResetStepButton" type="Button" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ActionRow"]
+custom_minimum_size = Vector2(128, 38)
+layout_mode = 2
+text = "Reset (R)"
+
+[node name="CancelButton" type="Button" parent="UI/DpiMeasureOverlay/CenterBox/Panel/Margin/VBox/ActionRow"]
+custom_minimum_size = Vector2(120, 38)
+layout_mode = 2
+text = "Cancel (ESC)"
