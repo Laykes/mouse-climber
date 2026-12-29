@@ -1,44 +1,51 @@
-# Art- & Level-Guide – Two Mice Climbing
+# Art & Level Authoring Guide
 
-Dieses Projekt trennt **Grafik/Sprites** sauber von der **Physik und Spielmechanik**, damit du eigene Zeichnungen jederzeit ohne Code-Änderungen einhängen kannst.
+Visual assets in this project are decoupled from physics and hitboxes. Procedural fallback drawing is used whenever a sprite texture is omitted, and custom PNGs can be swapped in without modifying gameplay code.
 
-## 1. Eigene Sprites einbinden (Drop-in Hooks)
+> Note: The default textures bundled under `assets/` are AI-generated.
 
-Solange die eingebauten `Sprite2D`-Knoten **keine** Textur haben, zeichnet das Spiel automatisch prozedurale Platzhalter. Sobald du im Godot-Editor ein PNG zuweist, wird der jeweilige Platzhalter automatisch ausgeblendet – **alle interaktiven Overlays** (Greif-Ringe, Hover-Leuchten, Bröckel-Risse, Eiszapfen-Timer, IK-Arme, Checkpoint-Ringe) bleiben automatisch erhalten!
+## 1. Drop-in Sprite Hooks
 
-| Element | Szene / Node-Pfad | Empfohlene PNG-Größe | Hinweise |
+When a scene's `CustomSprite` (or `CustomVisuals/BodySprite`) `Sprite2D` node has no texture assigned, the script draws procedural geometry. Assigning a texture automatically hides the procedural base while preserving interactive overlays (grab rings, hover highlights, crumble cracks, timers, IK limbs, and checkpoint halos).
+
+| Element | Scene / Node Path | Recommended Size | Notes |
 | :--- | :--- | :--- | :--- |
-| **Kletterer-Körper** | [climber.tscn](file:///home/lukas/Projects/godot/two-mice/scenes/climber.tscn) → `CustomVisuals/BodySprite` | `96 × 128 px` (zentriert) | Füße liegen ca. `+36 px` unter dem Mittelpunkt. Die `Line2D`-Arme, Handkreise, Schal & Co-op-Pills zeichnen weiter darüber. |
-| **Klettergriffe** | [hold.tscn](file:///home/lukas/Projects/godot/two-mice/scenes/hold.tscn) → `CustomSprite` | `64 × 64 px` | Gilt als Basis-Sprite für Griffe (`NORMAL`, `CRUMBLE`, `ICE`, `MOVING`, `STICKY`, `ORBIT`). |
-| **Sprungpolster** | [spring_pad.tscn](file:///home/lukas/Projects/godot/two-mice/scenes/spring_pad.tscn) → `CustomSprite` | `128 × 48 px` | Skaliert automatisch beim Absprung (Squash & Stretch). |
-| **Pinball-Bumper** | [bumper_pad.tscn](file:///home/lukas/Projects/godot/two-mice/scenes/bumper_pad.tscn) → `CustomSprite` | `80 × 80 px` | Pulsiert automatisch beim Treffer (`_pulse_anim`), äußerer Leuchtring bleibt aktiv. |
-| **Hazard-Vogel** | [hazard_bird.tscn](file:///home/lukas/Projects/godot/two-mice/scenes/hazard_bird.tscn) → `CustomSprite` | `72 × 56 px` | Spiegelt horizontal nach Flugrichtung (`flip_h`) und blendet beim Verscheuchen halbtransparent aus. |
-| **Gipfel-/Checkpoint-Glocke** | [climb_bell.tscn](file:///home/lukas/Projects/godot/two-mice/scenes/climb_bell.tscn) → `CustomSprite` | `64 × 64 px` | Schwingt automatisch (`rotation`) beim Anschlagen; Checkpoint-Halo bleibt sichtbar. |
-| **Biome, Hintergrund & Wetter** | [biome_renderer.gd](file:///home/lukas/Projects/godot/two-mice/scripts/biome_renderer.gd) & [climbing_world.gd](file:///home/lukas/Projects/godot/two-mice/scripts/climbing_world.gd) | Kachelbar (`1024 px` breit) | `BiomeRenderer` rendert die 10 Biome bei `z_index = -12` und Vordergrund-Wetter/PB-/RIP-Marker bei `z_index = 20`. |
+| **Climber body** | [`scenes/climber.tscn`](scenes/climber.tscn) -> `CustomVisuals/BodySprite` | `96 x 128 px` (centered) | Feet sit roughly `+36 px` below center. Arms, hands, scarf, and co-op indicators render over the body. |
+| **Climbing holds** | [`scenes/hold.tscn`](scenes/hold.tscn) -> `CustomSprite` | `64 x 64 px` | Per-type textures in `assets/sprites/hires/hold_*.png` are loaded automatically when present (`NORMAL`, `CRUMBLE`, `ICE`, `MOVING`, `STICKY`, `ORBIT`, `HOT`, `SLINGSHOT`, `PHASE`, `LEFT_ONLY`, `RIGHT_ONLY`, `COUNTERWEIGHT`). |
+| **Spring pad** | [`scenes/spring_pad.tscn`](scenes/spring_pad.tscn) -> `CustomSprite` | `128 x 48 px` | Applies squash-and-stretch scaling on launch. |
+| **Bumper pad** | [`scenes/bumper_pad.tscn`](scenes/bumper_pad.tscn) -> `CustomSprite` | `80 x 80 px` | Pulses on impact (`_pulse_anim`) while keeping the outer glow ring active. |
+| **Hazard bird** | [`scenes/hazard_bird.tscn`](scenes/hazard_bird.tscn) -> `CustomSprite` | `72 x 56 px` | Flips horizontally with flight direction (`flip_h`) and fades when swatted. |
+| **Climb bell** | [`scenes/climb_bell.tscn`](scenes/climb_bell.tscn) -> `CustomSprite` | `64 x 64 px` | Rotates/swings when struck; checkpoint halo stays visible. |
+| **Swing rope / Laser / Wing** | [`scenes/swing_rope.tscn`](scenes/swing_rope.tscn), [`scenes/laser_gate.tscn`](scenes/laser_gate.tscn), [`scenes/wing_pickup.tscn`](scenes/wing_pickup.tscn) -> `CustomSprite` | `64 x 64 px` | Interactive ropes, emitter sprites, and wing pickups. |
+| **Biomes & background** | [`scripts/biome_renderer.gd`](scripts/biome_renderer.gd) & [`scripts/climbing_world.gd`](scripts/climbing_world.gd) | Tileable (`1024 px` wide) | `BiomeRenderer` draws the multi-layer backdrops at `z_index = -12` and foreground weather / PB / RIP markers at `z_index = 20`. |
 
-## 2. Lesbarkeit für Streamer & Zuschauer
+## 2. Visual Readability Conventions
 
-Bei *Getting Over It*-artigen Spielen müssen Zuschauer **sofort** erkennen, warum der Streamer gerade abgerutscht ist:
-- **Normal (`NORMAL`):** Ruhige Natur-/Steinfarben (`Grün` = großer Jug, `Ocker` = mittel, `Terrakotta` = kleiner Crimp).
-- **Bröckelwand (`CRUMBLE`):** Warme Rost-/Ziegeltöne (`#c2594a`) + Risse & Countdown-Ring.
-- **Eis (`ICE`):** Helles, spiegelndes Eisblau (`#7dd3fc`) mit weißen Glanzkanten.
-- **Gleitschiene (`MOVING`):** Technischer Kontrast (Violett/Metall `#8b7cf6` auf dunkler Schiene).
-- **Klebrig (`STICKY`):** Leuchtendes Honig-Amber (`#f59e0b`) mit tropfendem Honig und gezogenen Fäden beim Loslassen.
-- **Drehrad (`ORBIT`):** Korallrot/Metall (`#f43f5e`) mit Zahnrädern auf kreisförmiger Umlaufbahn.
-- **Hände:** Immer starker Kontrast zwischen Links (**Cyan `#2dd4bf`**) und Rechts (**Orange `#fb923c`**), unterstützt durch das On-Screen-`DualMouseWidget` (`F2`).
+Color-coding makes hold behavior readable at a glance during fast climbs:
 
-## 3. Neue Skill-Check Ebenen hinzufügen
+- **Left vs. Right Hand:** High-contrast split between Left (**Cyan `#2dd4bf`**) and Right (**Orange `#fb923c`**), also used for `LEFT_ONLY` and `RIGHT_ONLY` holds and the on-screen input widget (`F2`).
+- **Normal (`NORMAL`):** Earthy stone tones (green = jug, ochre = edge, terracotta = crimp).
+- **Crumble (`CRUMBLE`):** Warm rust/brick (`#c2594a`) with crack overlays and a break countdown ring.
+- **Ice (`ICE`):** Pale reflective blue (`#7dd3fc`) with bright highlights.
+- **Moving (`MOVING`):** Metallic violet (`#8b7cf6`) mounted on a visible rail.
+- **Sticky (`STICKY`):** Honey amber (`#f59e0b`) with stretch strands on release.
+- **Orbit (`ORBIT`):** Coral red (`#f43f5e`) gear holds on a circular track.
+- **Hot (`HOT`), Slingshot (`SLINGSHOT`), Phase (`PHASE`), Counterweight (`COUNTERWEIGHT`):** Distinct icons, charge/burn indicators, and connecting cables so mechanics remain readable before grabbing.
 
-Alle 10 Biome/Ebenen liegen modular in [level_sections.gd](file:///home/lukas/Projects/godot/two-mice/scripts/level_sections.gd) in `build_tower_sections()`.
+## 3. Adding New Stages
 
-Um eine neue Ebene einzufügen:
-1. Erstelle eine neue Methode `static func _ebene_11_...() -> Dictionary` nach dem Vorbild der bestehenden Ebenen (inkl. `"biome"`, `"wind_zones"`, `"bumper_pads"`, `"birds"`, `"bells"`).
-2. Alle Koordinaten innerhalb einer Ebene sind **relativ zur Basis der Ebene (`y = 0`, negativ = nach oben)**.
-3. Achte auf erreichbare Abstände:
-   - **Normaler Zug:** `≤ 155 px` zwischen benachbarten Griffen.
-   - **Dyno-Sprung / SpringPad:** `200 – 280 px` Abstand mit freiem Kopfbereich.
-4. Hänge deine Ebene einfach in `build_tower_sections()` an – Turmhöhe, Biome, Höhenmeter-Marken, Gipfel und Pause-Menü („Ebene üben“) passen sich automatisch an.
-5. Starte danach den automatisierten Check, um Erreichbarkeit und Mechaniken direkt zu verifizieren:
+All 18 tower stages (~466 m total height) are defined modularly in [`scripts/level_sections.gd`](scripts/level_sections.gd) inside `build_tower_sections()`.
+
+To add or modify a stage:
+
+1. Add a static builder method returning a stage dictionary (including `"name"`, `"biome"`, `"height"`, `"holds"`, and optional arrays such as `"platforms"`, `"spring_pads"`, `"wind_zones"`, `"bumper_pads"`, `"birds"`, `"bells"`, `"water_zones"`, `"wing_pickups"`, `"thermal_zones"`, `"gravity_zones"`, `"swing_ropes"`, and `"laser_gates"`).
+2. Keep all coordinates inside a section **relative to the section's base (`y = 0`, negative = upward)**.
+3. Keep hold spacing reachable:
+   - **Standard reach:** `<= 155 px` between adjacent holds.
+   - **Dyno launch / SpringPad:** `200 - 280 px` with clear headroom.
+4. Register the section in `build_tower_sections()`. Tower height, biome transitions, altitude markers, summit position, and the stage practice menu update automatically.
+5. Run the headless verification suite to confirm BFS reachability and mechanics:
    ```bash
-   godot --headless --path /home/lukas/Projects/godot/two-mice --script res://tests/verify_project.gd
+   godot --headless --path . --import
+   godot --headless --path . --script res://tests/verify_project.gd
    ```

@@ -1,7 +1,7 @@
 class_name LevelSections
 extends RefCounted
 
-## Modular Skill-Check Ebenen stacked bottom-to-top to build the 18-Stage ~466m Mega-Tower.
+## Modular skill-check stages stacked bottom-to-top to build the 18-stage ~466m tower.
 ## Coordinates inside each section are relative to that section's base (y = 0, negative = up).
 
 

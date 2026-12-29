@@ -1,7 +1,7 @@
 extends SceneTree
 
 ## Automated headless verification suite for Two Mice Climbing (Phases 1–4).
-## Run with: godot --headless --path /home/lukas/Projects/godot/two-mice --script res://tests/verify_project.gd
+## Run with: godot --headless --path . --script res://tests/verify_project.gd
 
 const TEST_RECORDS_PATH: String = "user://test_verify_records.cfg"
 const TEST_GHOST_PATH: String = "user://test_verify_ghost.json"

@@ -133,21 +133,21 @@ def _linux_scan_mice() -> Tuple[List[Tuple[object, str]], int]:
 
 def _print_linux_permission_help(perm_errors: int) -> None:
     print(
-        "\n[FEHLER / PERMISSION DENIED] Keine lesbaren Maus-Geräte unter /dev/input/event* gefunden.",
+        "\n[ERROR / PERMISSION DENIED] No readable mouse devices found under /dev/input/event*.",
         file=sys.stderr,
     )
     if perm_errors > 0:
         print(
-            f"Es wurden {perm_errors} Eingabegerät(e) aufgrund fehlender Leserechte übersprungen.",
+            f"Skipped {perm_errors} input device(s) due to missing read permissions.",
             file=sys.stderr,
         )
     print(
-        "\nSo gibst du deinem Benutzer dauerhaft Zugriff (empfohlen):\n"
+        "\nGrant your user persistent access (recommended):\n"
         "  sudo usermod -aG input $USER\n"
-        "  # Danach ab- und wieder anmelden (oder Rechner neu starten).\n\n"
-        "Oder für einen schnellen Test sofort mit Root-Rechten starten:\n"
+        "  # Then log out and back in (or reboot).\n\n"
+        "Or run once with root privileges for a quick test:\n"
         "  sudo python3 tools/dual_mouse_bridge.py\n\n"
-        "Alternativ kannst du im Spiel jederzeit den 1-Maus-Testmodus nutzen.\n",
+        "Alternatively, you can use the 1-mouse fallback mode directly in-game.\n",
         file=sys.stderr,
     )
 
@@ -158,8 +158,8 @@ def _run_linux(args: argparse.Namespace) -> int:
         from evdev import ecodes
     except ImportError:
         print(
-            "Fehler: Das Python-Paket 'evdev' ist nicht installiert.\n"
-            "Installiere es z. B. mit: pip install evdev (oder Systempaket python-evdev).",
+            "Error: The Python package 'evdev' is not installed.\n"
+            "Install it via: pip install evdev (or system package python-evdev).",
             file=sys.stderr,
         )
         return 1
@@ -167,12 +167,12 @@ def _run_linux(args: argparse.Namespace) -> int:
     if args.list:
         mice, perm_errors = _linux_scan_mice()
         if not mice:
-            print("Keine lesbaren Mäuse gefunden.")
+            print("No readable mice found.")
             if perm_errors > 0:
                 _print_linux_permission_help(perm_errors)
                 return 1
             return 0
-        print(f"Gefundene Mäuse ({len(mice)}):")
+        print(f"Detected mice ({len(mice)}):")
         for dev, dev_id in mice:
             print(f"  - {dev.name} | path={dev.path} | id={dev_id}")
             dev.close()
@@ -212,7 +212,7 @@ def _run_linux(args: argparse.Namespace) -> int:
                     state.device.close()
                 except OSError:
                     pass
-                print(f"[Bridge] Gerät getrennt: {state.name} ({state.device_id})")
+                print(f"[Bridge] Device disconnected: {state.name} ({state.device_id})")
 
         # Register newly found devices
         for dev, dev_id in scanned:
@@ -229,9 +229,9 @@ def _run_linux(args: argparse.Namespace) -> int:
                 )
                 selector.register(dev.fileno(), selectors.EVENT_READ, data=state)
                 tracked_by_path[dev.path] = state
-                print(f"[Bridge] Maus aktiv: {state.name} ({state.device_id})")
+                print(f"[Bridge] Mouse active: {state.name} ({state.device_id})")
             except OSError as exc:
-                print(f"[Bridge] Konnte {dev.path} nicht öffnen: {exc}", file=sys.stderr)
+                print(f"[Bridge] Could not open {dev.path}: {exc}", file=sys.stderr)
                 try:
                     dev.close()
                 except OSError:
@@ -244,10 +244,10 @@ def _run_linux(args: argparse.Namespace) -> int:
             if perm_errors > 0:
                 _print_linux_permission_help(perm_errors)
             else:
-                print("[Bridge] Noch keine Maus gefunden – warte auf Geräte (--wait)...")
+                print("[Bridge] No mice found yet – waiting for devices (--wait)...")
         return True
 
-    print(f"[Bridge] Starte Linux evdev UDP-Bridge -> {args.host}:{args.port}")
+    print(f"[Bridge] Starting Linux evdev UDP bridge -> {args.host}:{args.port}")
     if not sync_devices(initial=True):
         sender.close()
         selector.close()
@@ -324,7 +324,7 @@ def _run_linux(args: argparse.Namespace) -> int:
                         state.device.close()
                     except OSError:
                         pass
-                    print(f"[Bridge] Gerät entfernt: {state.name} ({state.device_id})")
+                    print(f"[Bridge] Device removed: {state.name} ({state.device_id})")
     finally:
         for state in list(tracked_by_path.values()):
             try:
@@ -337,7 +337,7 @@ def _run_linux(args: argparse.Namespace) -> int:
                 pass
         selector.close()
         sender.close()
-        print("[Bridge] Beendet.")
+        print("[Bridge] Stopped.")
 
     return 0
 
@@ -488,7 +488,7 @@ def _run_windows(args: argparse.Namespace) -> int:
 
     if args.list:
         mice = enumerate_mice()
-        print(f"Gefundene Mäuse ({len(mice)}):")
+        print(f"Detected mice ({len(mice)}):")
         for m in mice:
             print(f"  - {m['name']} | id={m['id']}")
         return 0
@@ -590,7 +590,7 @@ def _run_windows(args: argparse.Namespace) -> int:
         0, class_name, "TwoMiceBridge", 0, 0, 0, 0, 0, HWND_MESSAGE, None, h_inst, None
     )
     if not hwnd:
-        print("[Bridge] Konnte Raw-Input-Fenster nicht erstellen.", file=sys.stderr)
+        print("[Bridge] Failed to create raw-input window.", file=sys.stderr)
         sender.close()
         return 1
 
@@ -598,12 +598,12 @@ def _run_windows(args: argparse.Namespace) -> int:
     if not user32.RegisterRawInputDevices(
         ctypes.byref(rid), 1, ctypes.sizeof(RAWINPUTDEVICE)
     ):
-        print("[Bridge] RegisterRawInputDevices fehlgeschlagen.", file=sys.stderr)
+        print("[Bridge] RegisterRawInputDevices failed.", file=sys.stderr)
         user32.DestroyWindow(hwnd)
         sender.close()
         return 1
 
-    print(f"[Bridge] Starte Windows Raw-Input UDP-Bridge -> {args.host}:{args.port}")
+    print(f"[Bridge] Starting Windows Raw-Input UDP bridge -> {args.host}:{args.port}")
     hb_thread = threading.Thread(target=heartbeat_loop, daemon=True)
     hb_thread.start()
 
@@ -618,39 +618,39 @@ def _run_windows(args: argparse.Namespace) -> int:
         stop_event.set()
         user32.DestroyWindow(hwnd)
         sender.close()
-        print("[Bridge] Beendet.")
+        print("[Bridge] Stopped.")
     return 0
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Streamt getrennte Raw-Input-Events mehrerer Mäuse per UDP an Godot."
+        description="Stream separate raw-input events from multiple physical mice over UDP to Godot."
     )
     parser.add_argument(
         "--host",
         default=DEFAULT_HOST,
-        help=f"Ziel-Host (Standard: {DEFAULT_HOST})",
+        help=f"Target host (default: {DEFAULT_HOST})",
     )
     parser.add_argument(
         "--port",
         type=int,
         default=DEFAULT_PORT,
-        help=f"Ziel-UDP-Port (Standard: {DEFAULT_PORT})",
+        help=f"Target UDP port (default: {DEFAULT_PORT})",
     )
     parser.add_argument(
         "--list",
         action="store_true",
-        help="Erkannte Mäuse inkl. Geräte-IDs auflisten und beenden.",
+        help="List detected mice with their device IDs and exit.",
     )
     parser.add_argument(
         "--verbose",
         action="store_true",
-        help="Gesendete Bewegungs- und Klick-Pakete im Terminal ausgeben.",
+        help="Print transmitted motion and button packets to the terminal.",
     )
     parser.add_argument(
         "--wait",
         action="store_true",
-        help="Unter Linux weiter warten, auch wenn anfangs noch keine Maus lesbar ist.",
+        help="Keep waiting on Linux even if no mouse is readable initially.",
     )
     return parser.parse_args(argv)
 
@@ -662,8 +662,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if sys.platform == "win32":
         return _run_windows(args)
     print(
-        f"Nicht unterstütztes Betriebssystem '{sys.platform}'. "
-        "Unterstützt werden Linux (evdev) und Windows (Win32 Raw Input).",
+        f"Unsupported operating system '{sys.platform}'. "
+        "Supported platforms: Linux (evdev) and Windows (Win32 Raw Input).",
         file=sys.stderr,
     )
     return 1

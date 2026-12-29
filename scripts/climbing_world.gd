@@ -1,7 +1,7 @@
 class_name ClimbingWorld
 extends Node2D
 
-## Modular vertical climbing tower built from Skill-Check Ebenen in LevelSections.
+## Modular vertical climbing tower built from skill-check stages in LevelSections.
 ## Builds background biomes, cliff geometry, platforms, overhangs, slopes, rails, holds,
 ## spring pads, wind zones, water zones, wing pickups, thermals, low-G zones, swing ropes,
 ## laser gates, bumper pads, hazard birds, and interactive bells.
@@ -519,7 +519,7 @@ func _build_sections_content() -> void:
 		var accent: Color = sec["accent_color"] as Color
 		var sec_idx: int = int(sec["index"])
 
-		# Subtle colored stripe along left cliff edge marking Ebene boundary
+		# Subtle colored stripe along left cliff edge marking stage boundary
 		if sec_idx > 0:
 			var sep_line := Line2D.new()
 			sep_line.z_index = -7

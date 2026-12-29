@@ -1,103 +1,130 @@
-# Two Mice Climbing (Godot 4 Streamer Edition)
+# Two Mice Climbing
 
-Ein physikbasierter, streamer-tauglicher 2D-Kletter-Parcours in Godot 4 (GDScript), bei dem **linke und rechte Hand getrennt mit zwei physischen Mäusen** gesteuert werden – solo oder im **2-Spieler-Koop („2 Leute, 1 Körper“)**.  
-Alle Grafiken und Soundeffekte werden prozedural erzeugt und lassen sich über Drop-in-Sprites jederzeit austauschen (siehe [ART_GUIDE.md](ART_GUIDE.md)).
+A 2D physics climbing game built with Godot 4 (GDScript) where the character's left and right hands are controlled independently using two physical mice — either solo or in local two-player co-op.
 
-## Features & Parkour-Mechaniken
+## Overview
 
-- **Zero-Friction Dual-Mouse Bridge (`tools/native_bridge/`):**
-  - Beim Spielstart startet Godot automatisch die native C-Raw-Input-Bridge (`tools/bin/dual_mouse_bridge_linux` unter Linux bzw. `tools/bin/dual_mouse_bridge_win64.exe` unter Windows) – Fallback auf `tools/dual_mouse_bridge.py` bleibt erhalten.
-  - **3-Sekunden „Shake Both Mice“-Kalibrierung** direkt im Startbildschirm, inkl. On-Screen-**Dual-Mouse-Visualizer** (`F2`), damit Zuschauer beide Hände jederzeit sehen.
-- **4 Eingabe- & Spielmodi:**
-  - **Solo (2 Mäuse)**, **2-Spieler-Koop (2 Mäuse, 1 Körper)** mit Live-**Blame-Tracker**, **1-Maus + Tastatur** sowie **Twin-Stick Gamepad** (Left/Right Stick + L1/L2 & R1/R2).
-  - **Purist (No Checkpoints)** als Standard mit `★ PURIST`-Badge oder optionaler **Checkpoint-Modus** (Glocken & Stages als Respawn-Punkt).
-- **Dyno-Sprünge & 6 Griff-Typen (`scripts/hold.gd`):**
-  - **Normal (`JUG`, `EDGE`, `CRIMP`)** – stabiler Halt in drei Größen.
-  - **Bröckel-Griffe (`CRUMBLE`)** – zittern, reißen ein und zerbrechen nach ~1,25 s (respawnen nach ~3,2 s).
-  - **Eis-Griffe (`ICE`)** – du rutschst kontinuierlich nach unten ab und verlierst nach kurzer Zeit den Halt.
-  - **Gleitschienen (`MOVING`)** – motorisierte Griffe auf Schienen, die Schwung beim Loslassen mitgeben.
-  - **Klebrige Griffe (`STICKY`)** – Honig-Griffe kleben nach dem Loslassen ~0,42 s fest und schlucken Dyno-Schwung.
-  - **Drehrad-Griffe (`ORBIT`)** – rotierende Zahnrad-Griffe, die den Kletterer im Kreis mitführen und wegschleudern.
-- **Hazards & Interaktive Elemente:**
-  - **Sprungpolster (`SpringPad`)** – katapultieren den Kletterer mit „BOING!“ nach oben.
-  - **Pinball-Bumper (`BumperPad`)** – schleudern den Kletterer bei Berührung radial ab.
-  - **Windböen (`WindZone`)** – angekündigte Böen mit sichtbaren Windstreifen und dynamischem Wind-Audio.
-  - **Patrouillierende Vögel (`HazardBird`)** – stoßen dich bei Kontakt ab, lassen sich aber mit einer freien Hand wegklatschen (`SWATTED!`).
-  - **Gipfel- & Checkpoint-Glocken (`ClimbBell`)** – mit freier Hand anschlagen für `DING!` / Checkpoint-Speicherung.
-- **10 Biome & ~227 m Rage-Turm (`scripts/level_sections.gd`):**
-  1. `Base Camp` (0–12 m) – Aufwärmen & erste Glocke
-  2. `Canyon Dynos` (12–33 m) – Dyno-Lücken & Sprungpolster
-  3. `Crumble Ruins` (33–55 m) – Bröckel-Ketten & offener Fall-Schacht
-  4. `Gale Ridge` (55–78 m) – Windböen & Schrägen
-  5. `Glacier Overhang` (78–103 m) – Eiswand um massiven Überhang
-  6. `Honeycomb Hive` (103–126 m) – Klebrige Honig-Griffe & Bumper
-  7. `Clockwork Foundry` (126–150 m) – Rotierende `ORBIT`-Zahnräder
-  8. `Sky Rails` (150–175 m) – Gegenläufige Gleitschienen & Sprungpolster
-  9. `Storm Spire` (175–201 m) – Sturmwind, Vögel, Eis & Bumper
-  10. `Summit Gauntlet` (201–227 m) – Finaler Mix bis zur Gipfel-Plattform
-- **Streamer-Juice, PB-Geist & Meta-Progression:**
-  - **Clutch-Save-Erkennung:** Millisekunden-Rettungen aus dem freien Fall mit Hit-Stop, Funken, Sound & Zoom-Punch.
-  - **Ausdrucksstarker Kletterer:** Dynamische Gesichter (`CALM`, `STRAIN`, `PANIC`, `SPLAT`, `CLUTCH`), Physik-Schal und freischaltbare Hüte (*Hard Hat, Ninja Headband, Clown Nose & Wig, Viking Helmet, Summit Crown*).
-  - **Live-Fall-Drama & Wand-Marker:** Live-Fallzähler, verlorene Zeit beim Splat, **PB-Höhenlinie** & **RIP-Sturzmarker** direkt an der Felswand, **PB-Ghost-Racing**, **LiveSplit Stage Splits** (`F3`) und eine **Run Summary Card** mit Rang (`S+`–`C`) inkl. PNG-Export am Gipfel.
+Operating systems normally merge multiple pointing devices into a single cursor. To allow independent control of each hand, this project pairs a Godot 4 physics game with a lightweight raw-input bridge that reads relative motion and button events directly from each physical mouse and streams them to the game over local UDP (`127.0.0.1:4242`).
 
----
+A single-mouse + keyboard mode and twin-stick gamepad support are included so the game can be played and tested without a second mouse.
 
-## Starten
+## Technical Highlights
 
-### 1. Spiel starten
-Im Projektordner über die Kommandozeile oder den Godot-Editor:
+- **Cross-platform Dual-Mouse Raw Input Bridge** ([`tools/native_bridge/dual_mouse_bridge.c`](tools/native_bridge/dual_mouse_bridge.c), [`tools/dual_mouse_bridge.py`](tools/dual_mouse_bridge.py)):
+  - Zero-dependency native C implementation using Linux `evdev` (X11 & Wayland) and Windows `WM_INPUT`, with a Python fallback implementing the same UDP JSON protocol.
+  - Auto-launched by the `DualMouseInput` autoload ([`scripts/dual_mouse_input.gd`](scripts/dual_mouse_input.gd)) when present.
+  - Interactive start-screen calibration ("shake both mice"), per-device DPI normalization, an in-game DPI measurement wizard, and persistent device profiles.
+- **2D Physics & Modular Level Architecture** ([`scripts/climber.gd`](scripts/climber.gd), [`scripts/climbing_world.gd`](scripts/climbing_world.gd), [`scripts/level_sections.gd`](scripts/level_sections.gd)):
+  - Hand-anchored climbing physics with momentum-based dyno launches, fall recovery detection, and multiple movement states (climbing, underwater swimming, wing gliding, and low-gravity zones).
+  - 18 stacked stages spanning ~466 m, defined declaratively with relative coordinates in `LevelSections.build_tower_sections()`.
+  - 12 hold types (`NORMAL`, `CRUMBLE`, `ICE`, `MOVING`, `STICKY`, `ORBIT`, `HOT`, `SLINGSHOT`, `PHASE`, `LEFT_ONLY`, `RIGHT_ONLY`, `COUNTERWEIGHT`) plus interactive hazards and traversal elements (spring pads, bumper pads, wind zones, water zones, thermals, gravity zones, swing ropes, laser gates, patrolling birds, and checkpoint/summit bells).
+- **Run Tracking & Overlays:**
+  - Purist mode (no checkpoints) and optional checkpoint mode, stage practice selector, personal-best ghost recording/playback, split timer (`F3`), live input visualizer (`F2`), and local two-player co-op tracking.
+  - Procedurally synthesized sound effects ([`scripts/procedural_sfx.gd`](scripts/procedural_sfx.gd)).
+- **Automated Headless Verification** ([`tests/verify_project.gd`](tests/verify_project.gd)):
+  - Headless Godot verification script testing physics mechanics, all hold types and hazards, DPI/calibration logic, save persistence, drop-in sprite hooks, and a BFS reachability check confirming a continuous climbable path across all 18 stages from 0 m to the 466 m summit.
 
-```bash
-godot --path .
+## Project Structure
+
+```text
+.
+├── assets/                  # AI-generated sprites and multi-layer environment art
+├── scenes/                  # Godot scene definitions (.tscn)
+├── scripts/                 # Core gameplay, physics, input, UI, and audio scripts (.gd)
+├── tests/
+│   └── verify_project.gd    # Headless automated verification suite
+├── tools/
+│   ├── dual_mouse_bridge.py # Python UDP raw-input bridge (fallback)
+│   └── native_bridge/
+│       ├── dual_mouse_bridge.c # Native C raw-input bridge (Linux evdev / Win32 WM_INPUT)
+│       └── build.sh            # Linux build script
+├── ART_GUIDE.md             # Drop-in sprite hooks and level authoring guide
+├── AGENTS.md                # Repository conventions for contributors and AI agents
+└── project.godot            # Godot 4 project configuration
 ```
 
-Godot startet die native Dual-Mouse-Bridge beim Start automatisch (sofern vorhanden). Falls unter Linux noch keine Mäuse gelesen werden dürfen, Benutzer einmalig der Gruppe `input` hinzufügen und neu anmelden:
+## Getting Started
 
-```bash
-sudo usermod -aG input $USER
-```
+### Prerequisites
 
-### 2. Native Dual-Mouse-Bridge manuell bauen / testen
-Der C-Quellcode liegt in `tools/native_bridge/dual_mouse_bridge.c`:
+- **Godot 4.7+** (GL Compatibility renderer)
+- For dual-mouse input (optional — 1-mouse/keyboard and gamepad work out of the box):
+  - **Linux:** `gcc` to build the native C bridge (recommended), or `python3` with `evdev` (`pip install evdev` / system `python-evdev` package). Your user also needs read access to `/dev/input/event*`.
+  - **Windows:** MinGW-w64 `gcc` to build the native C bridge, or `python` (standard library `ctypes` only).
 
-#### Linux (`evdev` – X11 & Wayland)
+### 1. Build the Native Dual-Mouse Bridge (Optional)
+
+**Linux (`evdev`):**
 ```bash
 bash tools/native_bridge/build.sh
 ./tools/bin/dual_mouse_bridge_linux --list
 ```
 
-#### Windows (`Win32 WM_INPUT`)
+If no mice are readable under Linux, add your user to the `input` group and log out/in:
+```bash
+sudo usermod -aG input "$USER"
+```
+
+**Windows (MinGW-w64):**
 ```powershell
 gcc -O2 tools\native_bridge\dual_mouse_bridge.c -o tools\bin\dual_mouse_bridge_win64.exe -lws2_32 -luser32
 ```
 
-*(Alternativ bleibt weiterhin `python3 tools/dual_mouse_bridge.py` verfügbar.)*
+If no compiled binary is present in `tools/bin/`, the game automatically falls back to launching `tools/dual_mouse_bridge.py` (or to 1-mouse/gamepad input if no bridge is running).
 
----
-
-## Steuerung & Shortcuts
-
-### Im 2-Mäuse-Modus (Solo oder Koop)
-- **Maus bewegen:** Bewegt die jeweilige freie Hand innerhalb der Armreichweite (und schlägt Glocken / verscheucht Vögel).
-- **Maustaste gedrückt halten** (über einem Griff): Hand rastet ein.
-- **Ziehen:** Zieht den Körper am Griff hoch bzw. seitlich.
-- **Dyno-Sprung:** Mit gedrückter Taste schnell nach unten/zur Seite ziehen und im Schwung **loslassen**.
-
-### Im 1-Maus- & Tastatur-Modus / Twin-Stick Gamepad
-- **1-Maus:** `LMB / RMB` greifen, `Tab / Mausrad` freie Hand wechseln; alternativ `WASD + Shift/Q` (links) und `Pfeiltasten + Space/E` (rechts).
-- **Twin-Stick Gamepad:** Linker/Rechter Stick bewegen die Hände, `L1/L2` & `R1/R2` greifen.
-
-### Allgemeine Shortcuts
-- `ESC`: Pause-Menü (Sensitivität pro Maus, Koop, Checkpoint-Modus, Hüte, PB-Geist, **„Ebene üben“**-Auswahl)
-- `F1`: Zwischen `Dual-Mouse` und `1-Maus / Gamepad` umschalten
-- `F2`: On-Screen `DualMouseWidget` ein-/ausblenden
-- `F3`: LiveSplit-Stage-Splits ein-/ausblenden
-- `R`: Sofortiger Neustart am Boden (oder Respawn am letzten Checkpoint im Checkpoint-Modus)
-
----
-
-## Verifikation
+### 2. Run the Game
 
 ```bash
+godot --path .
+```
+
+Or open `project.godot` in the Godot editor and run the main scene (`res://scenes/main.tscn`).
+
+## Controls
+
+### Dual-Mouse Mode (Solo or 2-Player Co-op)
+
+| Action | Input |
+| :--- | :--- |
+| Move left / right hand | Move the assigned left / right physical mouse |
+| Grab a hold | Press and hold a mouse button while over a hold |
+| Pull body | Drag while holding |
+| Dyno launch | Pull rapidly downward/sideways and release at peak speed |
+| Ring bells / swat birds | Move a free hand across them |
+
+### Single-Mouse / Keyboard & Gamepad Fallbacks
+
+- **1-Mouse:** `LMB` / `RMB` to grab left / right hand; `Tab` or scroll wheel to switch active free hand.
+- **Keyboard:** `WASD` + `Shift`/`Q` (left hand), Arrow keys + `Space`/`E` (right hand).
+- **Twin-Stick Gamepad:** Left/Right sticks move hands; `L1`/`L2` and `R1`/`R2` grab.
+
+### Shortcuts
+
+| Key | Action |
+| :--- | :--- |
+| `ESC` | Pause menu (per-mouse sensitivity, DPI sync, co-op, checkpoints, stage practice) |
+| `F1` | Toggle between Dual-Mouse Bridge and 1-Mouse / Gamepad mode |
+| `F2` | Toggle on-screen dual-mouse input visualizer |
+| `F3` | Toggle stage splits overlay |
+| `R` | Restart from ground (or respawn at last checkpoint in checkpoint mode) |
+
+## Verification
+
+On a fresh clone, run Godot's asset/class import pass once before executing the headless test suite:
+
+```bash
+godot --headless --path . --import
 godot --headless --path . --script res://tests/verify_project.gd
 ```
+
+Expected output ends with `ALL VERIFICATION CHECKS PASSED.`
+
+## Assets & Attribution
+
+- All PNG textures in `assets/` (character sprites, holds, hazards, and parallax environment layers) are AI-generated.
+- All sound effects are generated procedurally in GDScript ([`scripts/procedural_sfx.gd`](scripts/procedural_sfx.gd)).
+- Visual elements are decoupled from hitboxes and physics so custom sprites can be swapped in without code changes (see [ART_GUIDE.md](ART_GUIDE.md)).
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
