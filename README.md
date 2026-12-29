@@ -8,6 +8,13 @@ Operating systems normally merge multiple pointing devices into a single cursor.
 
 A single-mouse + keyboard mode and twin-stick gamepad support are included so the game can be played and tested without a second mouse.
 
+## Screenshots
+
+| | |
+| :---: | :---: |
+| ![Climbing with both mice](docs/screenshots/climb_strain.jpg)<br>*Dual-mouse climbing with on-screen input overlay* | ![Mid-air panic fall](docs/screenshots/panic_fall.jpg)<br>*Honeycomb Hive – losing grip mid-air* |
+| ![One-hand clutch save](docs/screenshots/clutch_save.jpg)<br>*Glacier Overhang – one-hand clutch save* | ![Base Camp splat](docs/screenshots/splat.jpg)<br>*Back to Base Camp* |
+
 ## Technical Highlights
 
 - **Cross-platform Dual-Mouse Raw Input Bridge** ([`tools/native_bridge/dual_mouse_bridge.c`](tools/native_bridge/dual_mouse_bridge.c), [`tools/dual_mouse_bridge.py`](tools/dual_mouse_bridge.py)):
@@ -29,6 +36,7 @@ A single-mouse + keyboard mode and twin-stick gamepad support are included so th
 ```text
 .
 ├── assets/                  # AI-generated sprites and multi-layer environment art
+├── docs/screenshots/        # Gameplay screenshots for the README
 ├── scenes/                  # Godot scene definitions (.tscn)
 ├── scripts/                 # Core gameplay, physics, input, UI, and audio scripts (.gd)
 ├── tests/
